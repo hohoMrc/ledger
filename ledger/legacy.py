@@ -83,7 +83,11 @@ class Plan:
         return sum(1 for d in self.decisions if d.result == result)
 
 
-def _invoice_tx(session: Session, legacy: dict) -> tuple[str, str, Transaction | None]:
+SAME_DAY_AMOUNT = "同日有一張同金額的發票"
+
+
+def _invoice_tx(session: Session, legacy: dict, same_day_is_duplicate: bool = False
+                ) -> tuple[str, str, Transaction | None]:
     """(result, reason, matched transaction)."""
     ts, cents = legacy["timestamp"], legacy["cents"]
     number = (legacy.get("invoice_number") or "").strip().upper()
@@ -104,11 +108,17 @@ def _invoice_tx(session: Session, legacy: dict) -> tuple[str, str, Transaction |
         Transaction.source == "invoice", Transaction.local_date == day, Transaction.amount_cents == cents,
         Transaction.status != "deleted")).first()
     if same is not None:
-        return "uncertain", f"同日有一張同金額的發票（{same.merchant_name or '未填店家'}），無發票號碼可確認", same
+        if same_day_is_duplicate:
+            return "deduped", (f"{SAME_DAY_AMOUNT}（{same.merchant_name or '未填店家'}），無發票號碼；"
+                               "依 HOHO 決定視為重複，已由發票記帳"), same
+        return "uncertain", f"{SAME_DAY_AMOUNT}（{same.merchant_name or '未填店家'}），無發票號碼可確認", same
     return "imported", "", None
 
 
-def plan_import(session: Session, snapshot: Path) -> Plan:
+def plan_import(session: Session, snapshot: Path, same_day_is_duplicate: bool = False) -> Plan:
+    """`same_day_is_duplicate`: a legacy row with no invoice number whose day and amount
+    equal an invoice transaction is treated as already recorded (owner's decision,
+    2026-12-19). Rows whose invoice number exists but disagrees stay `uncertain`."""
     plan = Plan(snapshot)
     conn = sqlite3.connect(f"file:{snapshot}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
@@ -123,6 +133,8 @@ def plan_import(session: Session, snapshot: Path) -> Plan:
         raise ValueError(f"舊資料表欄位不符：{sorted(cols)}")
 
     done = set(session.scalars(select(LegacyImport.legacy_id)))
+    claimed: set[int] = set(session.scalars(select(LegacyImport.matched_transaction_id).where(
+        LegacyImport.result == "deduped", LegacyImport.matched_transaction_id.is_not(None))))
     first_month = None
     for r in rows:
         amount = r["amount"]
@@ -137,7 +149,14 @@ def plan_import(session: Session, snapshot: Path) -> Plan:
         if r["id"] in done:
             d.result, d.reason = "skipped_existing", "先前已匯入"
         else:
-            d.result, d.reason, d.matched = _invoice_tx(session, r)
+            d.result, d.reason, d.matched = _invoice_tx(session, r, same_day_is_duplicate)
+            if d.result == "deduped" and d.matched is not None:
+                if d.matched.id in claimed:
+                    # the same invoice already absorbed another legacy row: two real purchases
+                    d.result = "uncertain"
+                    d.reason = f"對應的發票交易#{d.matched.id} 已被另一筆舊帳對應，可能是兩次消費"
+                else:
+                    claimed.add(d.matched.id)
             if d.category is None:
                 d.reason = (d.reason + "；" if d.reason else "") + f"舊分類「{r['category']}」無對應，列入待分類"
         plan.decisions.append(d)

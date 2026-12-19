@@ -289,6 +289,7 @@ MCP 欄位對應（Phase 0 實測）：`invoice_number` ← `invoice_number`；`
 | 2026-12-19 | 金鑰失效以 httpx2 hook 取得的 HTTP 401／403 判斷 | SDK 不保留狀態碼 |
 | 2026-12-19 | 新系統放獨立 repo `ledger` | HOHO 決定 |
 | 2026-12-19 | 部署在家用主機（非 EC2），網址 `ledger.holin.cc`，走既有 Cloudflare Tunnel → Caddy；§3.2 的 EC2／DuckDNS 描述以此為準 | stock-app `docs/ec2-infra.md`（2026-12-15）顯示後端已搬到家用主機 |
+| 2026-12-19 | 舊帳沒有發票號碼，但同日同金額有發票者視為重複、不匯入（`import-legacy --same-day-is-duplicate`），處理結果與原因逐筆留在 `legacy_imports`；同一張發票只對應一筆舊帳，第二筆照樣匯入並標記待確認 | HOHO 決定；試算 88 筆中 20 筆屬此類，店名與金額逐筆比對均吻合 |
 
 ### 尚未確認
 

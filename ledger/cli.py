@@ -259,7 +259,7 @@ def cmd_import_legacy(args) -> int:
     snapshot = snapshot_legacy(Path(args.db).expanduser(), snap_dir)
     print(f"舊資料庫已複製為唯讀快照：{snapshot}（原檔未修改）")
     with session_scope() as s:
-        plan = plan_import(s, snapshot)
+        plan = plan_import(s, snapshot, same_day_is_duplicate=args.same_day_is_duplicate)
         print(f"舊帳 {plan.legacy_total_rows} 筆，合計 {format_cents(plan.legacy_total_cents)}")
         labels = {"imported": "匯入", "deduped": "去重（已由發票記帳）", "uncertain": "匯入並標記待確認",
                   "skipped_existing": "先前已匯入，略過"}
@@ -327,6 +327,8 @@ def main(argv: list[str] | None = None) -> int:
     p_leg = sub.add_parser("import-legacy")
     p_leg.add_argument("--db", required=True, help="舊 invoice-bot 的 SQLite，例如 ~/invoice-bot/data/invoice_bot.db")
     p_leg.add_argument("--apply", action="store_true", help="正式寫入；不加只試算")
+    p_leg.add_argument("--same-day-is-duplicate", action="store_true",
+                       help="沒有發票號碼、但同日同金額有發票的舊帳視為重複（不匯入，只留稽核紀錄）")
     p_leg.set_defaults(fn=cmd_import_legacy)
     args = parser.parse_args(argv)
     return args.fn(args)

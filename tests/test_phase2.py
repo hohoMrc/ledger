@@ -395,3 +395,22 @@ def test_backup_private_restorable_and_pruned(db_url, tmp_path):
 def test_methods_seed_untouched(session):
     names = [m.name for m in session.scalars(select(PaymentMethod).order_by(PaymentMethod.sort_order))]
     assert names == ["現金", "國泰", "富邦", "台新", "永豐"]
+
+
+def test_same_day_option_dedupes_but_one_invoice_absorbs_one_row(db_url, tmp_path):
+    asyncio.run(run_sync(["11510"], mode="backfill", db_url=db_url, source_factory=factory_for(FakeSource(
+        {"11510": [inv("XX00000001", dt="2026-09-04 19:00:00 +0800", price="35", name="全家")]},
+        current="11510"))))
+    legacy = tmp_path / "old.db"
+    make_legacy_db(legacy, [
+        (1, 35, "吃飯", "全家", "", ts("2026-09-04 08:00"), 1, "manual", None, None, None),
+        (2, 35, "吃飯", "全家", "", ts("2026-09-04 19:00"), 1, "manual", None, None, None),  # second real purchase?
+        (3, 99, "吃飯", "麵店", "", ts("2026-09-04 12:00"), 1, "manual", None, None, None),
+    ], budgets=())
+    with db.session_scope(db_url) as s:
+        plan = plan_import(s, snapshot_legacy(legacy, tmp_path / "s"), same_day_is_duplicate=True)
+        assert [d.result for d in plan.decisions] == ["deduped", "uncertain", "imported"]
+        assert "HOHO 決定" in plan.decisions[0].reason and "已被另一筆舊帳對應" in plan.decisions[1].reason
+        assert apply_plan(s, plan) == {"imported": 1, "deduped": 1, "uncertain": 1, "skipped_existing": 0}
+        audit = s.scalars(select(LegacyImport).where(LegacyImport.legacy_id == 1)).one()
+        assert audit.transaction_id is None and audit.matched_transaction_id is not None
