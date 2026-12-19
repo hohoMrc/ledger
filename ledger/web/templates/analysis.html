@@ -24,15 +24,16 @@
         <thead><tr><th>分類</th>{% for k in a.months %}<th class="num">{{ k[2:4] }}/{{ k[5:] }}</th>{% endfor %}<th class="num">合計</th></tr></thead>
         <tbody>
           {% for c in a.category_matrix %}
+          {% set cat = c.id if c.id is not none else 'none' %}
           <tr><td><span class="dot" style="background:{{ c.color }}"></span> {{ c.name }}</td>
-            {% for v in c.cells %}<td class="num {{ 'muted' if v == 0 }}">{{ (v // 100) | string if v else '–' }}</td>{% endfor %}
-            <td class="num strong">{{ c.total | money }}</td></tr>
+            {% for v in c.cells %}<td class="num {{ 'muted' if v == 0 }}">{% if v %}<a href="{{ u('/transactions', month=a.months[loop.index0], category=cat, sort='amount_desc') }}" title="{{ a.months[loop.index0] }} {{ c.name }} 的明細">{{ v // 100 }}</a>{% else %}–{% endif %}</td>{% endfor %}
+            <td class="num strong"><a href="{{ u('/transactions', category=cat, start=a.months[0], end=a.months[-1], sort='amount_desc') }}" title="{{ c.name }} 整段期間的明細">{{ c.total | money }}</a></td></tr>
           {% endfor %}
         </tbody>
-        <tfoot><tr><td>每月合計</td>{% for v in a.month_totals %}<td class="num strong">{{ (v // 100) }}</td>{% endfor %}<td class="num strong">{{ a.total | money }}</td></tr></tfoot>
+        <tfoot><tr><td>每月合計</td>{% for v in a.month_totals %}<td class="num strong">{% if v %}<a href="{{ u('/transactions', month=a.months[loop.index0], sort='amount_desc') }}">{{ v // 100 }}</a>{% else %}0{% endif %}</td>{% endfor %}<td class="num strong">{{ a.total | money }}</td></tr></tfoot>
       </table>
     </div>
-    <p class="small muted">表內金額以元為單位，不含角。</p>
+    <p class="small muted">表內金額以元為單位，不含角。點金額可看該月該分類的每一筆（依金額由高到低）。</p>
   </section>
 
   <section class="card span-12">

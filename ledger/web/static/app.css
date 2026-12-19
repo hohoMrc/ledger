@@ -231,3 +231,6 @@ input[type=color]::-moz-color-swatch { border: 0; border-radius: 7px; }
   .kv { grid-template-columns: 1fr; gap: 0 0; }
   .kv > span:nth-child(odd) { margin-top: 6px; }
 }
+
+.matrix td a { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+.matrix td a:hover { color: var(--accent); }

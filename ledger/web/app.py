@@ -298,14 +298,14 @@ def create_app() -> FastAPI:
         sort = sort if sort in ("date_asc", "amount_desc", "amount_asc") else None
         merchant = merchant.strip() if merchant and merchant.strip() else None
         span = None
-        if merchant and not month and start and end:
+        if not month and start and end:
             (sy, sm), (ey, em) = sorted([month_from(start), month_from(end)])
             ny, nm = shift_month(ey, em, 1)
             span = (f"{sy:04d}-{sm:02d}-01", f"{ny:04d}-{nm:02d}-01")
             start, end = f"{sy:04d}-{sm:02d}", f"{ey:04d}-{em:02d}"
         else:
             start = end = None
-        if month is None and not attention and not q and not merchant:
+        if month is None and span is None and not attention and not q and not merchant:
             month = month_key(today_local())
         stmt = tx_query(month, category, payment, source, q, status, attention, merchant, span, sort)
         rows = s.scalars(stmt.limit(PAGE_SIZE + 1)).all()

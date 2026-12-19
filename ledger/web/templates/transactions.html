@@ -31,7 +31,8 @@
   <input type="search" name="q" value="{{ f.q }}" placeholder="搜尋店家或備註">
   {% if f.sort %}<input type="hidden" name="sort" value="{{ f.sort }}">{% endif %}
   {% if f.attention %}<input type="hidden" name="attention" value="1">{% endif %}
-  {% if f.merchant %}<input type="hidden" name="merchant" value="{{ f.merchant }}">{% if f.start and not f.month %}<input type="hidden" name="start" value="{{ f.start }}"><input type="hidden" name="end" value="{{ f.end }}">{% endif %}{% endif %}
+  {% if f.merchant %}<input type="hidden" name="merchant" value="{{ f.merchant }}">{% endif %}
+  {% if f.start and not f.month %}<input type="hidden" name="start" value="{{ f.start }}"><input type="hidden" name="end" value="{{ f.end }}">{% endif %}
   <button type="submit">篩選</button>
   <a class="btn" href="{{ u('/transactions') }}">清除</a>
 </form>
@@ -43,6 +44,9 @@
 <p class="small" style="margin:0 0 10px">店家：<strong>{{ f.merchant }}</strong>
   <span class="muted num">{% if f.month %}· {{ f.month }}{% elif f.start %}· {{ f.start }}{% if f.end != f.start %} – {{ f.end }}{% endif %}{% else %}· 全部期間{% endif %}</span>
   · <a href="{{ u('/transactions', month=f.month or none) }}">取消店家篩選</a></p>
+{% elif f.start and not f.month %}
+<p class="small" style="margin:0 0 10px">期間：<strong class="num">{{ f.start }}{% if f.end != f.start %} – {{ f.end }}{% endif %}</strong>
+  · <a href="{{ u('/transactions') }}">改回本月</a></p>
 {% endif %}
 
 <section class="card">

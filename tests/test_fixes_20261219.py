@@ -206,3 +206,23 @@ def test_transactions_sort_by_amount(client, db_url):  # noqa: F811
     assert 'href="/transactions?month=2026-12&amp;category=none"' in page  # back to default order
     assert '<input type="hidden" name="sort" value="amount_desc">' in page  # re-filtering keeps the order
     assert 'aria-current="true">金額 高→低' in page
+
+
+def test_analysis_cells_link_to_month_category_details(client, db_url):  # noqa: F811
+    sync(db_url, [
+        make_invoice("AA00000021", name="居家店", tax_id="1", dt="2026-07-03 10:00:00 +0800", price="700", category="home"),
+        make_invoice("AA00000022", name="居家店", tax_id="1", dt="2026-07-09 10:00:00 +0800", price="52", category="home"),
+        make_invoice("AA00000023", name="居家店", tax_id="1", dt="2026-08-01 10:00:00 +0800", price="99", category="home"),
+        make_invoice("AA00000024", name="餐廳", tax_id="2", dt="2026-07-05 10:00:00 +0800", price="80",
+                     category="restaurant"),
+    ], period="11508")
+    login(client)
+    with db.session_scope(db_url) as s:
+        home_id = s.scalar(select(Category.id).where(Category.name == "居家"))
+    page = client.get("/analysis", params={"start": "2026-07", "end": "2026-08"}).text
+    cell = f'href="/transactions?month=2026-07&amp;category={home_id}&amp;sort=amount_desc"'
+    assert cell in page and f"{cell} title=\"2026-07 居家 的明細\">752</a>" in page
+    r = client.get("/transactions", params={"month": "2026-07", "category": str(home_id), "sort": "amount_desc"}).text
+    assert "2 筆" in r and "$752" in r and "餐廳" not in r.split("<section")[-1]
+    whole = client.get("/transactions", params={"category": str(home_id), "start": "2026-07", "end": "2026-08"}).text
+    assert "3 筆" in whole and "$851" in whole and "期間：<strong class=\"num\">2026-07 – 2026-08</strong>" in whole
