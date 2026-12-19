@@ -28,7 +28,7 @@
     <option value="excluded" {{ 'selected' if f.status == 'excluded' }}>已排除</option>
     <option value="deleted" {{ 'selected' if f.status == 'deleted' }}>已刪除</option>
   </select>
-  <input type="search" name="q" value="{{ f.q }}" placeholder="搜尋店家或備註">
+  <input type="search" name="q" value="{{ f.q }}" placeholder="搜尋店家、備註或發票號碼">
   {% if f.sort %}<input type="hidden" name="sort" value="{{ f.sort }}">{% endif %}
   {% if f.attention %}<input type="hidden" name="attention" value="1">{% endif %}
   {% if f.merchant %}<input type="hidden" name="merchant" value="{{ f.merchant }}">{% endif %}

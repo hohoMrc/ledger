@@ -226,3 +226,13 @@ def test_analysis_cells_link_to_month_category_details(client, db_url):  # noqa:
     assert "2 筆" in r and "$752" in r and "餐廳" not in r.split("<section")[-1]
     whole = client.get("/transactions", params={"category": str(home_id), "start": "2026-07", "end": "2026-08"}).text
     assert "3 筆" in whole and "$851" in whole and "期間：<strong class=\"num\">2026-07 – 2026-08</strong>" in whole
+
+
+def test_search_by_invoice_number(client, db_url):  # noqa: F811
+    sync(db_url, [make_invoice("QX12345678", name="甲店", tax_id="1", dt="2026-12-03 10:00:00 +0800"),
+                  make_invoice("QX87654321", name="乙店", tax_id="2", dt="2026-12-04 10:00:00 +0800")])
+    login(client)
+    for q in ("QX12345678", "qx-1234 5678", "12345678", "5678"):
+        page = client.get("/transactions", params={"q": q}).text
+        assert "甲店" in page and "乙店" not in page.split("<section")[-1], q
+    assert "1 筆" in client.get("/transactions", params={"q": "QX12345678"}).text

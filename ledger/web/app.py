@@ -279,7 +279,13 @@ def create_app() -> FastAPI:
                     & (Transaction.is_reviewed.is_(False))))
         if q and q.strip():
             like = f"%{q.strip()}%"
-            stmt = stmt.where(or_(Transaction.merchant_name.like(like), Transaction.note.like(like)))
+            # invoice numbers are stored as e.g. AB12345678; accept "ab-1234 5678" too
+            number = "".join(ch for ch in q.strip().upper() if ch.isalnum())
+            conds = [Transaction.merchant_name.like(like), Transaction.note.like(like)]
+            if len(number) >= 4:
+                conds.append(Transaction.invoice_id.in_(
+                    select(Invoice.id).where(Invoice.invoice_number.like(f"%{number}%"))))
+            stmt = stmt.where(or_(*conds))
         newest = (Transaction.local_date.desc(), Transaction.occurred_at.desc(), Transaction.id.desc())
         if sort == "amount_desc":
             return stmt.order_by(stats.SIGNED.desc(), *newest)
