@@ -19,7 +19,7 @@
 | LINE 月報（Flex，失敗退文字） | 每月 3–10 日 timer、`ledger monthly-report` |
 | 匯出 CSV（UTF-8 BOM）／全量 JSON | 設定頁、`ledger export` |
 | 每日備份 SQLite，保留 30 天 | 每日 00:10 timer、`ledger backup` |
-| 預算與固定支出 | **已隱藏**（`LEDGER_BUDGETS_ENABLED=0`），程式與測試保留 |
+| 預算、固定支出 | 兩個獨立開關，預設關閉，在設定頁「進階功能」切換；狀態存 `app_settings` 表，重啟後保持。預算關閉只隱藏顯示、金額保留；固定支出關閉時每日排程不產生交易，重新開啟不補產生關閉期間的月份 |
 
 明確不做（規格 §2.2）：LINE 文字記帳／QR 解析／Rich Menu、收入與資產、多人帳本、銀行 API、LLM 分類。
 
@@ -53,7 +53,7 @@ flowchart LR
 
 ### 環境變數（`/etc/ledger/ledger.env`，600；只列名稱）
 
-`DATABASE_URL`、`PUBLIC_BASE_URL`、`ROOT_PATH`、`TZ`、`INVOICE_MCP_TOKEN`、`INVOICE_MCP_TOKEN_EXPIRES_ON`、`LINE_CHANNEL_ACCESS_TOKEN`、`LINE_USER_ID`、`LEDGER_PASSWORD_HASH`（單引號包住）、`LEDGER_SESSION_SECRET`、`LEDGER_COOKIE_SECURE`、`LEDGER_BACKUP_DIR`、`LEDGER_BACKUP_KEEP_DAYS`、`LEDGER_BUDGETS_ENABLED`。
+`DATABASE_URL`、`PUBLIC_BASE_URL`、`ROOT_PATH`、`TZ`、`INVOICE_MCP_TOKEN`、`INVOICE_MCP_TOKEN_EXPIRES_ON`、`LINE_CHANNEL_ACCESS_TOKEN`、`LINE_USER_ID`、`LEDGER_PASSWORD_HASH`（單引號包住）、`LEDGER_SESSION_SECRET`、`LEDGER_COOKIE_SECURE`、`LEDGER_BACKUP_DIR`、`LEDGER_BACKUP_KEEP_DAYS`。
 密鑰用 `ledger configure` 以不回顯的提示寫入；不進 repo、log、畫面或錯誤訊息。
 
 ## 3. 目錄結構與模組職責

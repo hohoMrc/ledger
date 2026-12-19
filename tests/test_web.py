@@ -261,6 +261,7 @@ def test_backfill_period_validation(client):
     assert "期別格式錯誤" in r.text
 
 
+@pytest.mark.features_default
 def test_budgets_hidden_when_switched_off(db_url, monkeypatch):
     from datetime import date
 
@@ -268,7 +269,6 @@ def test_budgets_hidden_when_switched_off(db_url, monkeypatch):
     from ledger.models import Budget
     from ledger.web.app import create_app
 
-    monkeypatch.setenv("LEDGER_BUDGETS_ENABLED", "0")
     monkeypatch.setenv("LEDGER_PASSWORD_HASH", PasswordHasher().hash(PASSWORD))
     monkeypatch.setenv("LEDGER_SESSION_SECRET", "test-secret-" + "x" * 40)
     monkeypatch.setenv("LEDGER_COOKIE_SECURE", "0")
@@ -278,7 +278,7 @@ def test_budgets_hidden_when_switched_off(db_url, monkeypatch):
     token = login(c)
     home = c.get("/").text
     assert "預算" not in home and "/budgets" not in home
-    assert "預算與固定支出" not in c.get("/settings").text
+    assert 'href="/budgets"' not in c.get("/settings").text
     assert c.get("/budgets").status_code == 404
     assert c.post("/budgets", data={"csrf_token": token, "budget_overall": "1"}).status_code == 404
     assert c.post("/recurring", data={"csrf_token": token, "name": "x", "amount": "1",

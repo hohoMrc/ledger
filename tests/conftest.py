@@ -22,7 +22,11 @@ def session(db_url):
 
 
 @pytest.fixture(autouse=True)
-def _budgets_on(monkeypatch):
-    """Budgets/recurring are hidden in production (LEDGER_BUDGETS_ENABLED=0) but the code is
-    still tested; tests that check the hidden state turn it off themselves."""
-    monkeypatch.setenv("LEDGER_BUDGETS_ENABLED", "1")
+def _features_on(request, monkeypatch):
+    """Both optional features are off by default in production (fix L8), but most tests
+    exercise them, so tests run with them on unless marked `features_default`."""
+    if request.node.get_closest_marker("features_default"):
+        return
+    from ledger import features
+
+    monkeypatch.setattr(features, "DEFAULTS", {features.BUDGET: True, features.RECURRING: True})

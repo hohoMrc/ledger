@@ -18,7 +18,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from starlette.middleware.sessions import SessionMiddleware
 
-from ledger import stats
+from ledger import features, stats
 from ledger.classify import apply_rules_to_uncategorised, remember_merchant
 from ledger.config import get_settings
 from ledger.db import session_scope
@@ -75,7 +75,6 @@ def create_app() -> FastAPI:
     templates.env.filters["money"] = format_cents
     templates.env.filters["money_input"] = cents_to_input
     templates.env.globals["SOURCES"] = SOURCES
-    templates.env.globals["budgets_on"] = settings.budgets_enabled
     limiter = security.LoginLimiter()
     sync_lock = asyncio.Lock()
 
@@ -103,6 +102,9 @@ def create_app() -> FastAPI:
         ctx = {"request": request, "csrf": security.csrf_token(request),
                "flashes": request.session.pop("flash", []), "today": today_local().isoformat(),
                "logged_in": security.is_logged_in(request), "path": request.url.path}
+        if ctx["logged_in"] and "features" not in context:
+            with session_scope() as fs:
+                ctx["features"] = features.flags(fs)
         ctx.update(context)
         resp = templates.TemplateResponse(request, name, ctx, status_code=status_code)
         resp.headers["Cache-Control"] = "no-store"
@@ -147,7 +149,8 @@ def create_app() -> FastAPI:
             "sync": stats.sync_status(s, year, month),
             "inbox_count": stats.inbox_count(s),
             "attention_count": stats.attention_count(s),
-            "draft_count": stats.draft_count(s) if settings.budgets_enabled else 0,
+            "features": (fl := features.flags(s)),
+            "draft_count": stats.draft_count(s) if fl.recurring else 0,
             "token_days_left": days_left,
             "token_expires": expires,
             "month_key": f"{year:04d}-{month:02d}",
@@ -216,7 +219,7 @@ def create_app() -> FastAPI:
         view = stats.month_view(s, year, mon)
         ctx = header_context(s, year, mon)
         ctx.update(view=view, recent=stats.recent(s), max_trend=max([p.cents for p in view.trend] + [1]),
-                   budgets=stats.budgets_for_month(s, year, mon) if settings.budgets_enabled else {})
+                   budgets=stats.budgets_for_month(s, year, mon) if features.is_enabled(s, features.BUDGET) else {})
         return render(request, "dashboard.html", ctx)
 
     @app.post("/sync", dependencies=[Depends(require_login), Depends(require_csrf)])
@@ -568,7 +571,20 @@ def create_app() -> FastAPI:
 
     # ---------- drafts (recurring, auto_post=false) ----------
 
-    @app.post("/transactions/{tx_id}/confirm", dependencies=[Depends(require_login), Depends(require_csrf)])
+    def require_recurring(s: Session = Depends(db_session)) -> None:
+        if not features.is_enabled(s, features.RECURRING):
+            raise HTTPException(status_code=404)
+
+    def require_budget(s: Session = Depends(db_session)) -> None:
+        if not features.is_enabled(s, features.BUDGET):
+            raise HTTPException(status_code=404)
+
+    def require_any_feature(s: Session = Depends(db_session)) -> None:
+        if not features.flags(s).any:
+            raise HTTPException(status_code=404)
+
+    @app.post("/transactions/{tx_id}/confirm",
+              dependencies=[Depends(require_login), Depends(require_recurring), Depends(require_csrf)])
     def confirm_draft(request: Request, tx_id: int, choice: str = Form("post"), next: str = Form(""),
                       s: Session = Depends(db_session)):
         tx = get_tx(s, tx_id)
@@ -584,14 +600,11 @@ def create_app() -> FastAPI:
 
     # ---------- budgets & recurring ----------
 
-    def require_budgets() -> None:
-        if not settings.budgets_enabled:
-            raise HTTPException(status_code=404)
-
     def this_month_key() -> str:
         return month_key(today_local())
 
-    @app.get("/budgets", response_class=HTMLResponse, dependencies=[Depends(require_login), Depends(require_budgets)])
+    @app.get("/budgets", response_class=HTMLResponse,
+             dependencies=[Depends(require_login), Depends(require_any_feature)])
     def budgets_page(request: Request, s: Session = Depends(db_session)):
         from ledger.recurring import next_due
 
@@ -609,7 +622,7 @@ def create_app() -> FastAPI:
                    next_due={r.id: next_due(r) for r in rules}, drafts=drafts, month_label=f"{t.year} 年 {t.month} 月")
         return render(request, "budgets.html", ctx)
 
-    @app.post("/budgets", dependencies=[Depends(require_login), Depends(require_budgets), Depends(require_csrf)])
+    @app.post("/budgets", dependencies=[Depends(require_login), Depends(require_budget), Depends(require_csrf)])
     async def save_budgets(request: Request, s: Session = Depends(db_session)):
         form = await request.form()
         valid_scopes = {"overall"} | {str(c.id) for c in s.scalars(select(Category))}
@@ -651,7 +664,7 @@ def create_app() -> FastAPI:
                 "category_id": opt_id(category_id, Category, s), "payment_method_id": opt_id(payment_method_id,
                                                                                             PaymentMethod, s)}
 
-    @app.post("/recurring", dependencies=[Depends(require_login), Depends(require_budgets), Depends(require_csrf)])
+    @app.post("/recurring", dependencies=[Depends(require_login), Depends(require_recurring), Depends(require_csrf)])
     def add_recurring(request: Request, name: str = Form(""), amount: str = Form(""), day_of_month: str = Form(""),
                       category_id: str = Form(""), payment_method_id: str = Form(""), auto_post: str = Form(""),
                       s: Session = Depends(db_session)):
@@ -669,7 +682,7 @@ def create_app() -> FastAPI:
         return redirect("/budgets")
 
     @app.post("/recurring/{rule_id}",
-              dependencies=[Depends(require_login), Depends(require_budgets), Depends(require_csrf)])
+              dependencies=[Depends(require_login), Depends(require_recurring), Depends(require_csrf)])
     def update_recurring(request: Request, rule_id: int, name: str = Form(""), amount: str = Form(""),
                          day_of_month: str = Form(""), category_id: str = Form(""), payment_method_id: str = Form(""),
                          auto_post: str = Form(""), action: str = Form("save"), s: Session = Depends(db_session)):
@@ -695,6 +708,31 @@ def create_app() -> FastAPI:
         rule.auto_post = bool(auto_post)
         flash(request, f"已儲存「{rule.name}」（已產生的交易不會被改動）")
         return redirect("/budgets")
+
+    @app.post("/settings/features", dependencies=[Depends(require_login), Depends(require_csrf)])
+    def set_feature(request: Request, feature: str = Form(""), on: str = Form(""),
+                    s: Session = Depends(db_session)):
+        """Fix L8: the two switches are independent; each form changes only its own key."""
+        from ledger.recurring import next_due
+
+        key = {"budget": features.BUDGET, "recurring": features.RECURRING}.get(feature)
+        if key is None:
+            flash(request, "未知的功能開關", "error")
+            return redirect("/settings")
+        enable = on == "1"
+        features.set_enabled(s, key, enable)
+        label = features.LABELS[key]
+        msg = f"已{'開啟' if enable else '關閉'}「{label}」"
+        if key == features.BUDGET:
+            msg += "，總覽與月報會顯示預算" if enable else "；預算金額都保留，重新開啟就會恢復"
+        elif enable:
+            dues = sorted(d for r in s.scalars(select(RecurringExpense).where(RecurringExpense.is_active))
+                          if (d := next_due(r)) is not None)
+            msg += f"，下次產生 {dues[0].isoformat()}（關閉期間的月份不補產生）" if dues else "，可到「固定支出」新增"
+        else:
+            msg += "；暫停產生交易，已產生的交易與待確認草稿不變"
+        flash(request, msg)
+        return redirect("/settings")
 
     # ---------- analysis ----------
 
@@ -733,6 +771,12 @@ def create_app() -> FastAPI:
         new_n, cat_n = s.execute(select(func.coalesce(func.sum(SyncRun.inserted_count), 0),
                                         func.coalesce(func.sum(SyncRun.categorised_count), 0))
                                  .where(SyncRun.started_at >= since)).one()
+        from ledger.recurring import next_due
+
+        active_rules = s.scalars(select(RecurringExpense).where(RecurringExpense.is_active)
+                                 .order_by(RecurringExpense.day_of_month)).all()
+        ctx.update(rule_dues=[(r.name, next_due(r)) for r in active_rules],
+                   budget_rows=s.scalar(select(func.count()).select_from(Budget)) or 0)
         ctx.update(last_periods=last_periods, hit_new=int(new_n), hit_cat=int(cat_n),
                    rule_count=s.scalar(select(func.count()).select_from(CategoryRule)) or 0,
             categories_all=s.scalars(select(Category).order_by(Category.sort_order, Category.id)).all(),

@@ -22,6 +22,14 @@ class Base(DeclarativeBase):
     pass
 
 
+class AppSetting(Base):
+    """Small key/value settings changed from the web UI (e.g. feature switches, fix L8)."""
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200))
+    updated_at: Mapped[int] = mapped_column(Integer)
+
+
 class Category(Base):
     __tablename__ = "categories"
     id: Mapped[int] = mapped_column(primary_key=True)

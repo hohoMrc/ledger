@@ -197,14 +197,12 @@ def cmd_daily(_args) -> int:
     from ledger import alerts
     from ledger.backup import run_backup
     from ledger.db import session_scope
-    from ledger.recurring import generate_due
+    from ledger.recurring import run_daily
 
     log = logging.getLogger("ledger.daily")
     code = 0
-    made = []
-    if get_settings().budgets_enabled:
-        with session_scope() as s:
-            made = generate_due(s)
+    with session_scope() as s:
+        made = run_daily(s)
     for g in made:
         log.info("固定支出 %s %s %s（%s）", g.local_date, g.name, g.amount_cents, "已入帳" if g.status == "active" else "待確認")
     try:

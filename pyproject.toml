@@ -28,6 +28,7 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["features_default: run with the production defaults (預算／固定支出 off)"]
 
 [tool.ruff]
 line-length = 110

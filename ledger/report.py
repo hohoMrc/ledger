@@ -25,7 +25,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ledger import alerts, stats
+from ledger import alerts, features, stats
 from ledger.config import get_settings
 from ledger.db import session_scope
 from ledger.models import MonthlyReport
@@ -46,7 +46,7 @@ BG, CARD, BORDER, TEXT, MUTED, ACCENT, BAD, GOOD = (
 def build_payload(session: Session, year: int, month: int) -> dict[str, Any]:
     view = stats.month_view(session, year, month)
     top = [c for c in view.categories if c.cents > 0][:5]
-    budget = view.budget if get_settings().budgets_enabled else None
+    budget = view.budget if features.is_enabled(session, features.BUDGET) else None
     winners = view.winners
     base = get_settings().public_base_url
     return {

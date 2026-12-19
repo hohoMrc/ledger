@@ -63,6 +63,15 @@ class Generated:
     amount_cents: int
 
 
+def run_daily(session: Session, today: date | None = None) -> list[Generated]:
+    """The daily job's entry point: nothing is generated while the 固定支出 switch is off."""
+    from ledger import features
+
+    if not features.is_enabled(session, features.RECURRING):
+        return []
+    return generate_due(session, today)
+
+
 def generate_due(session: Session, today: date | None = None) -> list[Generated]:
     today = today or today_local()
     out: list[Generated] = []

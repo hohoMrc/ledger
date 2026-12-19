@@ -27,7 +27,6 @@ class Settings:
     cookie_secure: bool
     backup_dir: str
     backup_keep_days: int
-    budgets_enabled: bool
 
 
 def _parse_date(value: str) -> date | None:
@@ -53,8 +52,6 @@ def get_settings() -> Settings:
         cookie_secure=env("LEDGER_COOKIE_SECURE", "1") != "0",
         backup_dir=env("LEDGER_BACKUP_DIR", "") or _default_backup_dir(env("DATABASE_URL", "sqlite:///data/ledger.db")),
         backup_keep_days=int(env("LEDGER_BACKUP_KEEP_DAYS", "30") or 30),
-        # 預算與固定支出：2026-12-19 HOHO 決定先隱藏；設 1 重新開啟
-        budgets_enabled=env("LEDGER_BUDGETS_ENABLED", "0") == "1",
     )
 
 

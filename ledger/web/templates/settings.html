@@ -2,7 +2,7 @@
 {% set active = "settings" %}
 {% block title %}設定 · 帳本{% endblock %}
 {% block content %}
-<div class="topbar"><h1>設定</h1><div class="grow"></div>{% if budgets_on %}<a class="btn" href="{{ u('/budgets') }}">預算與固定支出{% if draft_count %} · 待確認 {{ draft_count }}{% endif %} ›</a>{% endif %}</div>
+<div class="topbar"><h1>設定</h1><div class="grow"></div>{% if features.any %}<a class="btn" href="{{ u('/budgets') }}">{{ features.label }}{% if draft_count %} · 待確認 {{ draft_count }}{% endif %} ›</a>{% endif %}</div>
 {% include "_status.html" %}
 
 <div class="grid">
@@ -121,5 +121,30 @@
     </div>
   </section>
   {% endif %}
+  <section class="card span-12" id="features">
+    <h2>進階功能</h2>
+    <p class="small muted">兩個開關互不影響，預設關閉；關閉不會刪除任何資料。</p>
+    <div class="list">
+      <div class="row" style="grid-template-columns:1fr auto">
+        <div style="min-width:0"><div class="title">預算 <span class="tag {{ 'good' if features.budget }}">{{ '已開啟' if features.budget else '已關閉' }}</span></div>
+          <div class="meta">開啟後可設定整體與分類月預算，總覽顯示進度、月報帶預算達成。關閉只隱藏顯示，金額保留{% if budget_rows %}（目前已存 {{ budget_rows }} 筆預算設定）{% endif %}。</div></div>
+        <form method="post" action="{{ u('/settings/features') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="feature" value="budget">
+          <input type="hidden" name="on" value="{{ '0' if features.budget else '1' }}">
+          <button type="submit" class="{{ '' if features.budget else 'primary' }}" aria-pressed="{{ 'true' if features.budget else 'false' }}">{{ '關閉' if features.budget else '開啟' }}</button>
+        </form>
+      </div>
+      <div class="row" style="grid-template-columns:1fr auto">
+        <div style="min-width:0"><div class="title">固定支出 <span class="tag {{ 'good' if features.recurring }}">{{ '已開啟' if features.recurring else '已關閉' }}</span></div>
+          <div class="meta">開啟後可設定每月固定支出（自動入帳或待確認草稿）。關閉時暫停產生交易，已產生的交易與草稿不變；重新開啟從下一個產生日開始，不補產生關閉期間的月份。</div>
+          {% if rule_dues %}<div class="meta">{% for name, d in rule_dues %}<span>{{ name }}：{% if features.recurring and d %}下次 <span class="num">{{ d }}</span>{% else %}暫停中{% endif %}</span>{% endfor %}</div>{% endif %}</div>
+        <form method="post" action="{{ u('/settings/features') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="feature" value="recurring">
+          <input type="hidden" name="on" value="{{ '0' if features.recurring else '1' }}">
+          <button type="submit" class="{{ '' if features.recurring else 'primary' }}" aria-pressed="{{ 'true' if features.recurring else 'false' }}">{{ '關閉' if features.recurring else '開啟' }}</button>
+        </form>
+      </div>
+    </div>
+  </section>
 </div>
 {% endblock %}

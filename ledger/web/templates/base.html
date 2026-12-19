@@ -18,7 +18,7 @@
     <a href="{{ u('/inbox') }}" class="{{ 'on' if active == 'inbox' }}">待分類{% if inbox_count %}<span class="badge num">{{ inbox_count }}</span>{% endif %}</a>
     <a href="{{ u('/add') }}" class="{{ 'on' if active == 'add' }}">快速補登</a>
     <a href="{{ u('/analysis') }}" class="{{ 'on' if active == 'analysis' }}">分析</a>
-    {% if budgets_on %}<a href="{{ u('/budgets') }}" class="{{ 'on' if active == 'budgets' }}">預算與固定支出{% if draft_count %}<span class="badge num">{{ draft_count }}</span>{% endif %}</a>{% endif %}
+    {% if features and features.any %}<a href="{{ u('/budgets') }}" class="{{ 'on' if active == 'budgets' }}">{{ features.label }}{% if draft_count %}<span class="badge num">{{ draft_count }}</span>{% endif %}</a>{% endif %}
     <a href="{{ u('/settings') }}" class="{{ 'on' if active == 'settings' }}">設定</a>
     <form method="post" action="{{ u('/logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="link small" type="submit">登出</button></form>
   </nav>

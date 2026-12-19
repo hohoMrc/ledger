@@ -29,7 +29,7 @@
       <div class="kpi"><div class="label">日均支出</div><div class="value num">{{ view.daily_avg | money }}</div></div>
       <div class="kpi"><div class="label">筆數</div><div class="value num">{{ view.count }}</div></div>
     </div>
-    {% if not budgets_on %}
+    {% if not features.budget %}
     {% elif view.budget %}
       {% set used = view.total / view.budget * 100 %}
       <div style="margin-top:16px">

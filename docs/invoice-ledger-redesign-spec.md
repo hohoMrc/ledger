@@ -294,6 +294,7 @@ MCP 欄位對應（Phase 0 實測）：`invoice_number` ← `invoice_number`；`
 | 2026-12-19 | 提前進入 Phase 3，未等一次完整月報週期：舊 Bot 停用（保留程式與資料可復原）、webhook 由 HOHO 關閉、Rich Menu 以 API 刪除、Caddy `/invoice-bot/*` 移除；新系統架構見 `docs/ARCHITECTURE.md` | HOHO 決定；月報內容已由測試月報與自動測試驗證，舊系統無發票資料無法有效對數字 |
 | 2026-12-19 | 上線複驗修復（`docs/fixes/ledger-fixes-20261219-spec.md`）L1 預算與固定支出維持隱藏，不補入口 | HOHO 決定（與 Phase 2 後的隱藏決定一致） |
 | 2026-12-19 | 種子分類規則：依實際待分類店家分布建立店名關鍵字規則（含睿太數位＝停車場→交通）與品項「停車」→交通，priority −10 低於使用者規則；手動設為未分類的交易不會被重新套用規則改動 | HOHO 核可規則表 |
+| 2026-12-19 | 修復規格 L8：預算與固定支出改為兩個獨立開關（`app_settings.feature_budget_enabled`／`feature_recurring_enabled`，預設關閉），取代環境變數 `LEDGER_BUDGETS_ENABLED`；關閉不刪資料，固定支出重新開啟不補產生 | HOHO 定案 |
 
 ### 尚未確認
 
