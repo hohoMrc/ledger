@@ -30,9 +30,15 @@
   </select>
   <input type="search" name="q" value="{{ f.q }}" placeholder="搜尋店家或備註">
   {% if f.attention %}<input type="hidden" name="attention" value="1">{% endif %}
+  {% if f.merchant %}<input type="hidden" name="merchant" value="{{ f.merchant }}">{% if f.start and not f.month %}<input type="hidden" name="start" value="{{ f.start }}"><input type="hidden" name="end" value="{{ f.end }}">{% endif %}{% endif %}
   <button type="submit">篩選</button>
   <a class="btn" href="{{ u('/transactions') }}">清除</a>
 </form>
+{% if f.merchant %}
+<p class="small" style="margin:0 0 10px">店家：<strong>{{ f.merchant }}</strong>
+  <span class="muted num">{% if f.month %}· {{ f.month }}{% elif f.start %}· {{ f.start }}{% if f.end != f.start %} – {{ f.end }}{% endif %}{% else %}· 全部期間{% endif %}</span>
+  · <a href="{{ u('/transactions', month=f.month or none) }}">取消店家篩選</a></p>
+{% endif %}
 
 <section class="card">
   <form method="post" action="{{ u('/transactions-batch') }}">

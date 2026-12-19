@@ -152,3 +152,22 @@ def test_batch_marks_payment_method_and_analysis_explains_unmarked(client, db_ur
     with db.session_scope(db_url) as s:
         assert {t.payment_method_id for t in s.scalars(select(Transaction))} == {cash}
         assert all(t.category_id is None for t in s.scalars(select(Transaction)))  # category untouched
+
+
+def test_store_ranking_links_to_that_stores_transactions(client, db_url):  # noqa: F811
+    sync(db_url, [
+        make_invoice("AA00000001", name="甲店", tax_id="1", dt="2026-11-02 10:00:00 +0800", price="100"),
+        make_invoice("AA00000002", name="甲店", tax_id="1", dt="2026-12-03 10:00:00 +0800", price="250"),
+        make_invoice("AA00000003", name="甲店分店", tax_id="3", dt="2026-12-04 10:00:00 +0800", price="40"),
+        make_invoice("AA00000004", name="乙店", tax_id="2", dt="2026-12-05 10:00:00 +0800", price="70"),
+    ])
+    login(client)
+    page = client.get("/analysis", params={"start": "2026-11", "end": "2026-12"}).text
+    assert 'href="/transactions?merchant=%E7%94%B2%E5%BA%97&amp;start=2026-11&amp;end=2026-12"' in page
+    r = client.get("/transactions", params={"merchant": "甲店", "start": "2026-11", "end": "2026-12"}).text
+    assert "2 筆" in r and "$350" in r and "店家：<strong>甲店</strong>" in r and "2026-11 – 2026-12" in r
+    assert "甲店分店" not in r and "乙店" not in r  # exact store, not a substring match
+    one_month = client.get("/transactions", params={"merchant": "甲店", "month": "2026-12"}).text
+    assert "1 筆" in one_month and "$250" in one_month
+    home = client.get("/", params={"month": "2026-12"}).text
+    assert 'href="/transactions?merchant=%E7%94%B2%E5%BA%97&amp;month=2026-12"' in home

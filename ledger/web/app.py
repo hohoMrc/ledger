@@ -249,12 +249,18 @@ def create_app() -> FastAPI:
     # ---------- transactions ----------
 
     def tx_query(month: str | None, category: str | None, payment: str | None, source: str | None,
-                 q: str | None, status: str | None, attention: str | None):
+                 q: str | None, status: str | None, attention: str | None,
+                 merchant: str | None = None, span: tuple[str, str] | None = None):
         stmt = select(Transaction).options(selectinload(Transaction.category), selectinload(Transaction.payment_method),
                                            selectinload(Transaction.invoice))
         if month:
             start, end = month_range(*month_from(month))
             stmt = stmt.where(Transaction.local_date >= start, Transaction.local_date < end)
+        elif span:
+            stmt = stmt.where(Transaction.local_date >= span[0], Transaction.local_date < span[1])
+        if merchant is not None:
+            # same grouping as the store rankings: a blank name is listed as （未填店家）
+            stmt = stmt.where(func.coalesce(func.nullif(Transaction.merchant_name, ""), "（未填店家）") == merchant)
         stmt = stmt.where(Transaction.status == (status if status in ("active", "draft", "excluded", "deleted") else "active"))
         if category == "none":
             stmt = stmt.where(Transaction.category_id.is_(None))
@@ -279,10 +285,20 @@ def create_app() -> FastAPI:
     @app.get("/transactions", response_class=HTMLResponse, dependencies=[Depends(require_login)])
     def transactions(request: Request, month: str | None = None, category: str | None = None,
                      payment: str | None = None, source: str | None = None, q: str | None = None,
-                     status: str | None = None, attention: str | None = None, s: Session = Depends(db_session)):
-        if month is None and not attention and not q:
+                     status: str | None = None, attention: str | None = None, merchant: str | None = None,
+                     start: str | None = None, end: str | None = None, s: Session = Depends(db_session)):
+        merchant = merchant.strip() if merchant and merchant.strip() else None
+        span = None
+        if merchant and not month and start and end:
+            (sy, sm), (ey, em) = sorted([month_from(start), month_from(end)])
+            ny, nm = shift_month(ey, em, 1)
+            span = (f"{sy:04d}-{sm:02d}-01", f"{ny:04d}-{nm:02d}-01")
+            start, end = f"{sy:04d}-{sm:02d}", f"{ey:04d}-{em:02d}"
+        else:
+            start = end = None
+        if month is None and not attention and not q and not merchant:
             month = month_key(today_local())
-        stmt = tx_query(month, category, payment, source, q, status, attention)
+        stmt = tx_query(month, category, payment, source, q, status, attention, merchant, span)
         rows = s.scalars(stmt.limit(PAGE_SIZE + 1)).all()
         total = sum(t.signed_cents for t in rows[:PAGE_SIZE])
         year, mon = month_from(month)
@@ -290,7 +306,8 @@ def create_app() -> FastAPI:
         ctx.update(lookups(s))
         ctx.update(rows=rows[:PAGE_SIZE], truncated=len(rows) > PAGE_SIZE, total=total,
                    f={"month": month or "", "category": category or "", "payment": payment or "",
-                      "source": source or "", "q": q or "", "status": status or "", "attention": attention or ""},
+                      "source": source or "", "q": q or "", "status": status or "", "attention": attention or "",
+                      "merchant": merchant or "", "start": start or "", "end": end or ""},
                    here=str(request.url.path) + (("?" + request.url.query) if request.url.query else ""))
         return render(request, "transactions.html", ctx)
 

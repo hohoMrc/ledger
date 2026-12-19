@@ -39,7 +39,7 @@
     <h2>店家排行 Top {{ a.merchants | length }}</h2>
     <div class="list two-col">
       {% for name, cents, n in a.merchants %}
-      <div class="row"><div class="title">{{ loop.index }}. {{ name }} <span class="muted small">{{ n }} 筆</span></div><div class="amount">{{ cents | money }}</div></div>
+      <a class="row" style="color:inherit" href="{{ u('/transactions', merchant=name, start=a.months[0], end=a.months[-1]) }}" title="查看 {{ name }} 的 {{ n }} 筆交易"><div class="title">{{ loop.index }}. {{ name }} <span class="muted small">{{ n }} 筆 ›</span></div><div class="amount">{{ cents | money }}</div></a>
       {% endfor %}
     </div>
   </section>
