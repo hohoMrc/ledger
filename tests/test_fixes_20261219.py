@@ -183,3 +183,22 @@ def test_dashboard_recent_opens_invoice_details(client, db_url):  # noqa: F811
     drawer = client.get(f"/transactions/{tx_id}/edit", params={"next": "/?month=2026-12"},
                         headers={"HX-Request": "true"}).text
     assert "發票 AA00000009" in drawer and "<table" in drawer  # invoice number and items
+
+
+def test_transactions_sort_by_amount(client, db_url):  # noqa: F811
+    sync(db_url, [make_invoice("AA00000011", name="中店", tax_id="1", dt="2026-12-03 10:00:00 +0800", price="250"),
+                  make_invoice("AA00000012", name="大店", tax_id="2", dt="2026-12-01 10:00:00 +0800", price="900"),
+                  make_invoice("AA00000013", name="小店", tax_id="3", dt="2026-12-05 10:00:00 +0800", price="30")])
+    login(client)
+
+    def order(**params):
+        text = client.get("/transactions", params={"month": "2026-12", **params}).text
+        return sorted(["中店", "大店", "小店"], key=text.index)
+
+    assert order() == ["小店", "中店", "大店"]  # newest first (default)
+    assert order(sort="date_asc") == ["大店", "中店", "小店"]
+    assert order(sort="amount_desc") == ["大店", "中店", "小店"]
+    assert order(sort="amount_asc") == ["小店", "中店", "大店"]
+    assert order(sort="bogus") == ["小店", "中店", "大店"]
+    page = client.get("/transactions", params={"month": "2026-12", "sort": "amount_desc"}).text
+    assert '<option value="amount_desc" selected>' in page

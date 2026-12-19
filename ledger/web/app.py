@@ -250,7 +250,7 @@ def create_app() -> FastAPI:
 
     def tx_query(month: str | None, category: str | None, payment: str | None, source: str | None,
                  q: str | None, status: str | None, attention: str | None,
-                 merchant: str | None = None, span: tuple[str, str] | None = None):
+                 merchant: str | None = None, span: tuple[str, str] | None = None, sort: str | None = None):
         stmt = select(Transaction).options(selectinload(Transaction.category), selectinload(Transaction.payment_method),
                                            selectinload(Transaction.invoice))
         if month:
@@ -280,13 +280,22 @@ def create_app() -> FastAPI:
         if q and q.strip():
             like = f"%{q.strip()}%"
             stmt = stmt.where(or_(Transaction.merchant_name.like(like), Transaction.note.like(like)))
-        return stmt.order_by(Transaction.local_date.desc(), Transaction.occurred_at.desc(), Transaction.id.desc())
+        newest = (Transaction.local_date.desc(), Transaction.occurred_at.desc(), Transaction.id.desc())
+        if sort == "amount_desc":
+            return stmt.order_by(stats.SIGNED.desc(), *newest)
+        if sort == "amount_asc":
+            return stmt.order_by(stats.SIGNED.asc(), *newest)
+        if sort == "date_asc":
+            return stmt.order_by(Transaction.local_date.asc(), Transaction.occurred_at.asc(), Transaction.id.asc())
+        return stmt.order_by(*newest)
 
     @app.get("/transactions", response_class=HTMLResponse, dependencies=[Depends(require_login)])
     def transactions(request: Request, month: str | None = None, category: str | None = None,
                      payment: str | None = None, source: str | None = None, q: str | None = None,
                      status: str | None = None, attention: str | None = None, merchant: str | None = None,
-                     start: str | None = None, end: str | None = None, s: Session = Depends(db_session)):
+                     start: str | None = None, end: str | None = None, sort: str | None = None,
+                     s: Session = Depends(db_session)):
+        sort = sort if sort in ("date_asc", "amount_desc", "amount_asc") else None
         merchant = merchant.strip() if merchant and merchant.strip() else None
         span = None
         if merchant and not month and start and end:
@@ -298,7 +307,7 @@ def create_app() -> FastAPI:
             start = end = None
         if month is None and not attention and not q and not merchant:
             month = month_key(today_local())
-        stmt = tx_query(month, category, payment, source, q, status, attention, merchant, span)
+        stmt = tx_query(month, category, payment, source, q, status, attention, merchant, span, sort)
         rows = s.scalars(stmt.limit(PAGE_SIZE + 1)).all()
         total = sum(t.signed_cents for t in rows[:PAGE_SIZE])
         year, mon = month_from(month)
@@ -307,7 +316,7 @@ def create_app() -> FastAPI:
         ctx.update(rows=rows[:PAGE_SIZE], truncated=len(rows) > PAGE_SIZE, total=total,
                    f={"month": month or "", "category": category or "", "payment": payment or "",
                       "source": source or "", "q": q or "", "status": status or "", "attention": attention or "",
-                      "merchant": merchant or "", "start": start or "", "end": end or ""},
+                      "merchant": merchant or "", "start": start or "", "end": end or "", "sort": sort or ""},
                    here=str(request.url.path) + (("?" + request.url.query) if request.url.query else ""))
         return render(request, "transactions.html", ctx)
 
