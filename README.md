@@ -40,7 +40,7 @@ set -a; . data/dev.env; set +a
 
 同步結果寫入 `sync_runs`；有任何期別不是 success 時 exit code 為 1。
 
-## 部署（家用主機，與 stock-app :8000、invoice-bot :8001 平行）
+## 部署（家用主機，與 stock-app :8000 平行；舊 invoice-bot 已於 2026-12-19 退役）
 
 對外：`https://ledger.holin.cc` → Cloudflare Tunnel → Caddy `127.0.0.1:8080` → uvicorn `127.0.0.1:8002`。
 
