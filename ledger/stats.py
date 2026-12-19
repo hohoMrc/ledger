@@ -174,3 +174,103 @@ def month_view(session: Session, year: int, month: int) -> MonthView:
     return MonthView(year, month, total, count, prev_total, prev_count, total // max(elapsed, 1),
                      budget_for(session, year, month), by_category(session, year, month),
                      trend(session, year, month), top_merchants(session, year, month), winners(session, year, month))
+
+
+# ---------- Phase 2: budgets, drafts, analysis ----------
+
+def budgets_for_month(session: Session, year: int, month: int) -> dict[str, int]:
+    """scope -> limit for the month (latest effective_from <= month; 0 means 'removed')."""
+    key = f"{year:04d}-{month:02d}"
+    out: dict[str, int] = {}
+    for b in session.scalars(select(Budget).where(Budget.effective_from <= key).order_by(Budget.effective_from)):
+        out[b.scope] = b.monthly_limit_cents
+    return {k: v for k, v in out.items() if v > 0}
+
+
+def draft_count(session: Session) -> int:
+    return int(session.scalar(select(func.count()).select_from(Transaction)
+                              .where(Transaction.status == "draft")) or 0)
+
+
+def month_uncategorised(session: Session, year: int, month: int) -> int:
+    return int(session.scalar(select(func.count()).select_from(Transaction)
+                              .where(*_in_month(year, month), Transaction.category_id.is_(None))) or 0)
+
+
+def _in_range(start: str, end: str):
+    return (Transaction.status == "active", Transaction.local_date >= start, Transaction.local_date < end)
+
+
+@dataclass
+class Analysis:
+    start_key: str
+    end_key: str
+    months: list[str]
+    total: int
+    category_matrix: list[dict]  # {name, color, id, cells: [cents per month], total}
+    month_totals: list[int]
+    merchants: list[tuple[str, int, int]]
+    payments: list[tuple[str, int, int, float]]  # name, cents, count, pct
+    coverage: list[tuple[str, int, int, float | None]]  # month, invoice cents, total cents, pct
+    weekdays: list[tuple[str, int, int]]  # label, cents, count
+
+
+WEEKDAYS = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]
+
+
+def analysis(session: Session, start: tuple[int, int], end: tuple[int, int], merchant_limit: int = 15) -> Analysis:
+    """Inclusive month range [start, end]."""
+    months: list[str] = []
+    y, m = start
+    while (y, m) <= end and len(months) < 36:
+        months.append(f"{y:04d}-{m:02d}")
+        y, m = shift_month(y, m, 1)
+    lo = months[0] + "-01"
+    ey, em = shift_month(*end, 1)
+    hi = f"{ey:04d}-{em:02d}-01"
+    mon = func.substr(Transaction.local_date, 1, 7)
+
+    rows = session.execute(
+        select(Transaction.category_id, Category.name, Category.color, mon, func.sum(SIGNED))
+        .outerjoin(Category, Category.id == Transaction.category_id)
+        .where(*_in_range(lo, hi)).group_by(Transaction.category_id, Category.name, Category.color, mon)).all()
+    cats: dict = {}
+    for cid, name, color, mk, cents in rows:
+        c = cats.setdefault(cid, {"id": cid, "name": name or "未分類", "color": color or "#6B7280",
+                                  "cells": dict.fromkeys(months, 0)})
+        c["cells"][mk] = int(cents)
+    matrix = []
+    for c in cats.values():
+        cells = [c["cells"][k] for k in months]
+        matrix.append({"id": c["id"], "name": c["name"], "color": c["color"], "cells": cells, "total": sum(cells)})
+    matrix.sort(key=lambda c: c["total"], reverse=True)
+    month_totals = [sum(c["cells"][i] for c in matrix) for i in range(len(months))]
+    total = sum(month_totals)
+
+    name = func.coalesce(func.nullif(Transaction.merchant_name, ""), "（未填店家）")
+    merchants = [(r[0], int(r[1]), int(r[2])) for r in session.execute(
+        select(name, func.sum(SIGNED), func.count()).where(*_in_range(lo, hi))
+        .group_by(name).order_by(func.sum(SIGNED).desc()).limit(merchant_limit))]
+
+    from ledger.models import PaymentMethod
+    prow = session.execute(
+        select(PaymentMethod.name, func.sum(SIGNED), func.count())
+        .outerjoin(PaymentMethod, PaymentMethod.id == Transaction.payment_method_id)
+        .where(*_in_range(lo, hi)).group_by(PaymentMethod.name).order_by(func.sum(SIGNED).desc())).all()
+    pos = sum(max(int(r[1]), 0) for r in prow) or 1
+    payments = [(r[0] or "未標記", int(r[1]), int(r[2]), max(int(r[1]), 0) / pos * 100) for r in prow]
+
+    inv = dict(session.execute(select(mon, func.sum(SIGNED)).where(*_in_range(lo, hi), Transaction.source == "invoice")
+                               .group_by(mon)).all())
+    coverage = []
+    for i, k in enumerate(months):
+        t = month_totals[i]
+        ic = int(inv.get(k, 0) or 0)
+        coverage.append((k, ic, t, (ic / t * 100) if t > 0 else None))
+
+    # SQLite strftime('%w'): 0 = Sunday. Map to Monday-first.
+    wd = {int(r[0]): (int(r[1]), int(r[2])) for r in session.execute(
+        select(func.strftime("%w", Transaction.local_date), func.sum(SIGNED), func.count())
+        .where(*_in_range(lo, hi)).group_by(func.strftime("%w", Transaction.local_date)))}
+    weekdays = [(WEEKDAYS[i], *wd.get((i + 1) % 7, (0, 0))) for i in range(7)]
+    return Analysis(months[0], months[-1], months, total, matrix, month_totals, merchants, payments, coverage, weekdays)

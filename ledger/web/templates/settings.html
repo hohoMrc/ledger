@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% set active = "settings" %}
+{% block title %}設定 · 帳本{% endblock %}
+{% block content %}
+<div class="topbar"><h1>設定</h1><div class="grow"></div><a class="btn" href="{{ u('/budgets') }}">預算與固定支出{% if draft_count %} · 待確認 {{ draft_count }}{% endif %} ›</a></div>
+{% include "_status.html" %}
+
+<div class="grid">
+  <section class="card span-6">
+    <h2>發票同步</h2>
+    <div class="kv">
+      <span class="muted">金鑰到期日</span>
+      <span class="{{ 'bad' if token_days_left is not none and token_days_left <= 7 }}">{% if token_expires %}{{ token_expires }}（剩 {{ token_days_left }} 天）{% else %}未設定{% endif %}</span>
+      <span class="muted">每日自動同步</span><span>08:00，目前＋上一期</span>
+    </div>
+    <p class="small muted">金鑰本身不會顯示在這裡。換金鑰請在主機執行 <code>ledger configure</code>。</p>
+    <form method="post" action="{{ u('/sync') }}" class="filters" style="margin:12px 0">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="next" value="{{ path }}">
+      <input name="period" placeholder="回補期別，例如 11510" pattern="\d{3}(02|04|06|08|10|12)" maxlength="5" class="num" aria-label="回補期別">
+      <button type="submit">同步這一期</button>
+    </form>
+    <div class="list">
+      {% for r in runs %}
+      <div class="row"><div class="title small"><span class="num">{{ fmt_time(r.started_at) }}</span> · {{ r.period }} · {{ {'daily':'每日','manual':'手動','backfill':'回補'}.get(r.mode, r.mode) }}</div>
+        <div class="small {{ 'good' if r.status == 'success' else 'bad' }}">{{ {'success':'成功','partial':'不完整','failed':'失敗','auth_failed':'金鑰失效','running':'進行中'}.get(r.status, r.status) }}{% if r.status == 'success' %} <span class="muted">+{{ r.inserted_count }}</span>{% endif %}</div></div>
+      {% else %}<div class="empty">尚未同步過。</div>{% endfor %}
+    </div>
+  </section>
+
+  <section class="card span-6">
+    <h2>LINE 月報</h2>
+    <p class="small muted" style="margin-top:-6px">每月 3 日 09:00 發送上個月統計。發送前會先同步發票；同步失敗會延後重試（最多 3 次），不會發不完整的數字。每個月只發一次。</p>
+    {% if not line_ready %}<div class="banner warn">LINE 尚未設定，月報與維運警示都無法發送。</div>{% endif %}
+    <form method="post" action="{{ u('/settings/test-report') }}" class="filters">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="month" name="month" value="{{ report_month }}" aria-label="月份">
+      <button type="submit" {{ 'disabled' if not line_ready }}>發送測試月報給我</button>
+    </form>
+    <div class="list">
+      {% for r in reports %}
+      <div class="row"><div class="title num">{{ r.month }}</div>
+        <div class="small">{% if r.sent_at %}<span class="good">已發送</span> <span class="muted num">{{ fmt_time(r.sent_at) }}</span>{% else %}<span class="bad">未發送</span> <span class="muted">嘗試 {{ r.attempt_count }} 次{% if r.last_error %}：{{ r.last_error[:60] }}{% endif %}</span>{% endif %}</div></div>
+      {% else %}<div class="empty">還沒有月報紀錄。</div>{% endfor %}
+    </div>
+  </section>
+
+  <section class="card span-6">
+    <h2>分類</h2>
+    <div class="list">
+      {% for c in categories_all %}
+      <form method="post" action="{{ u('/settings/category') }}" class="row edit-row">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="id" value="{{ c.id }}">
+        <input type="color" name="color" value="{{ c.color }}" aria-label="{{ c.name }} 顏色">
+        <input name="name" value="{{ c.name }}" maxlength="40" aria-label="分類名稱">
+        <input name="sort_order" type="number" value="{{ c.sort_order }}" class="num sort" aria-label="排序">
+        <label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if c.is_active }}> 啟用</label>
+        <button type="submit" class="small">儲存</button>
+      </form>
+      {% endfor %}
+      <form method="post" action="{{ u('/settings/category') }}" class="row edit-row">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="id" value="new">
+        <input type="color" name="color" value="#9AA3B2" aria-label="新分類顏色">
+        <input name="name" placeholder="新分類" maxlength="40" required aria-label="新分類名稱">
+        <input name="sort_order" type="number" value="{{ categories_all | length + 1 }}" class="num sort" aria-label="排序">
+        <span></span><button type="submit" class="small primary">新增</button>
+      </form>
+    </div>
+    <p class="small muted">分類不能刪除（已有交易使用），不用的請取消「啟用」，就不會出現在選單。</p>
+  </section>
+
+  <section class="card span-6">
+    <h2>付款方式</h2>
+    <div class="list">
+      {% for m in methods_all %}
+      <form method="post" action="{{ u('/settings/payment-method') }}" class="row edit-row no-color">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="id" value="{{ m.id }}">
+        <input name="name" value="{{ m.name }}" maxlength="40" aria-label="付款方式名稱">
+        <input name="sort_order" type="number" value="{{ m.sort_order }}" class="num sort" aria-label="排序">
+        <label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if m.is_active }}> 啟用</label>
+        <button type="submit" class="small">儲存</button>
+      </form>
+      {% endfor %}
+      <form method="post" action="{{ u('/settings/payment-method') }}" class="row edit-row no-color">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="id" value="new">
+        <input name="name" placeholder="新付款方式" maxlength="40" required aria-label="新付款方式名稱">
+        <input name="sort_order" type="number" value="{{ methods_all | length + 1 }}" class="num sort" aria-label="排序">
+        <span></span><button type="submit" class="small primary">新增</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="card span-6">
+    <h2>匯出</h2>
+    <div class="actions">
+      <a class="btn" href="{{ u('/export.csv') }}">全部交易 CSV</a>
+      <a class="btn" href="{{ u('/export.csv', month=month_key) }}">本月 CSV</a>
+      <a class="btn" href="{{ u('/export.json') }}">全量 JSON</a>
+    </div>
+    <p class="small muted">CSV 為 UTF-8（含 BOM），Excel 直接開啟中文正常；不含已刪除的交易。JSON 含所有資料表與發票原始內容，可完整搬家。</p>
+  </section>
+
+  <section class="card span-6">
+    <h2>備份</h2>
+    <p class="small muted" style="margin-top:-6px">每天自動備份資料庫，保留 30 天，存在主機上（不做異地備份）。</p>
+    <div class="list">
+      {% for b in backups %}
+      <div class="row"><div class="title small num">{{ b.taken_at.strftime('%Y-%m-%d %H:%M') }}</div><div class="small muted num">{{ '%.1f' % (b.size / 1048576) }} MB</div></div>
+      {% else %}<div class="banner warn">還沒有備份。每日排程啟用後會自動產生。</div>{% endfor %}
+    </div>
+  </section>
+
+  {% if legacy %}
+  <section class="card span-12">
+    <h2>舊帳匯入結果</h2>
+    <div class="kv">
+      <span class="muted">已匯入</span><span class="num">{{ legacy.get('imported', 0) }} 筆</span>
+      <span class="muted">匯入並待確認</span><span class="num">{{ legacy.get('uncertain', 0) }} 筆 {% if legacy.get('uncertain') %}<a href="{{ u('/transactions', attention=1) }}">去確認 ›</a>{% endif %}</span>
+      <span class="muted">與發票重複而略過</span><span class="num">{{ legacy.get('deduped', 0) }} 筆</span>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

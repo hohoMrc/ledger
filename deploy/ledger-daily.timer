@@ -1,0 +1,10 @@
+[Unit]
+Description=Recurring expenses and backup at 00:10 Asia/Taipei
+
+[Timer]
+OnCalendar=*-*-* 00:10:00 Asia/Taipei
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

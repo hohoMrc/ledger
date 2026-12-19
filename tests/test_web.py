@@ -165,3 +165,97 @@ def test_rate_limit_uses_cloudflare_ip_and_has_global_cap():
     for i in range(3):
         lim.fail(f"spoofed-{i}")
     assert lim.blocked_for("owner") > 0  # global cap reached
+
+
+# ---------------- Phase 2 pages ----------------
+
+def test_phase2_pages_require_login(client):
+    for path in ("/budgets", "/analysis", "/settings", "/export.csv", "/export.json"):
+        r = client.get(path, follow_redirects=False)
+        assert r.status_code == 303 and "/login" in r.headers["location"], path
+    r = client.post("/budgets", data={"budget_overall": "1"}, follow_redirects=False)
+    assert r.status_code in (303, 403)
+
+
+def test_budget_save_and_dashboard_shows_it(client, db_url):
+    token = login(client)
+    with db.session_scope(db_url) as s:
+        food = s.scalar(select(Category.id).where(Category.name == "餐飲"))
+    r = client.post("/budgets", data={"csrf_token": token, "budget_overall": "20000", f"budget_{food}": "6,000"},
+                    follow_redirects=True)
+    assert "已更新 2 項預算" in r.text
+    page = client.get("/").text
+    assert "$20,000" in page
+    # clearing removes it from this month on
+    client.post("/budgets", data={"csrf_token": token, "budget_overall": "", f"budget_{food}": "6000"})
+    assert "尚未設定月預算" in client.get("/").text
+    bad = client.post("/budgets", data={"csrf_token": token, "budget_overall": "abc"}, follow_redirects=True)
+    assert "未儲存" in bad.text
+
+
+def test_recurring_add_generate_draft_and_confirm(client, db_url):
+    from datetime import date
+
+    from ledger.recurring import generate_due
+    from ledger.timeutil import today_local
+
+    token = login(client)
+    day = today_local().day
+    r = client.post("/recurring", data={"csrf_token": token, "name": "Netflix", "amount": "390",
+                                        "day_of_month": str(day), "category_id": "", "payment_method_id": ""},
+                    follow_redirects=True)
+    assert "已新增固定支出" in r.text and "Netflix" in r.text
+    with db.session_scope(db_url) as s:
+        made = generate_due(s, today_local())
+        assert [m.status for m in made] == ["draft"]
+        tx_id = s.scalar(select(Transaction.id).where(Transaction.source == "recurring"))
+    page = client.get("/budgets").text
+    assert "待確認的固定支出" in page
+    r = client.post(f"/transactions/{tx_id}/confirm", data={"csrf_token": token, "choice": "post"},
+                    follow_redirects=True)
+    assert "已入帳" in r.text
+    with db.session_scope(db_url) as s:
+        assert s.get(Transaction, tx_id).status == "active"
+        assert generate_due(s, date(today_local().year, today_local().month, 28)) == []
+    bad = client.post("/recurring", data={"csrf_token": token, "name": "x", "amount": "1", "day_of_month": "40"},
+                      follow_redirects=True)
+    assert "1–31" in bad.text
+
+
+def test_analysis_settings_and_exports(client, db_url):
+    token = login(client)
+    with db.session_scope(db_url) as s:
+        s.add(Transaction(type="expense", amount_cents=12000, occurred_at=0, local_date="2026-12-02",
+                          merchant_name="測試店", source="manual", status="active", created_at=0, updated_at=0))
+    a = client.get("/analysis", params={"start": "2026-07", "end": "2026-12"})
+    assert a.status_code == 200 and "分類月趨勢" in a.text and "測試店" in a.text and "發票覆蓋率" in a.text
+    st = client.get("/settings")
+    assert st.status_code == 200 and "LINE 月報" in st.text and "INVOICE_MCP_TOKEN=" not in st.text
+    csv_r = client.get("/export.csv")
+    assert csv_r.content.startswith(b"\xef\xbb\xbf") and "測試店" in csv_r.content.decode("utf-8-sig")
+    assert csv_r.headers["content-disposition"].startswith("attachment")
+    js = client.get("/export.json").json()
+    assert js["transactions"][0]["merchant_name"] == "測試店"
+    r = client.post("/settings/category", data={"csrf_token": token, "id": "new", "name": "寵物", "color": "#33AA77",
+                                                 "sort_order": "11"}, follow_redirects=True)
+    assert "分類「寵物」已儲存" in r.text
+    dup = client.post("/settings/category", data={"csrf_token": token, "id": "new", "name": "寵物",
+                                                   "color": "#33AA77"}, follow_redirects=True)
+    assert "已存在" in dup.text
+    evil = client.post("/settings/category", data={"csrf_token": token, "id": "new", "name": "x",
+                                                    "color": "red;background:url(x)"}, follow_redirects=True)
+    assert "顏色格式錯誤" in evil.text
+
+
+def test_test_report_without_line_config_shows_error(client, monkeypatch):
+    monkeypatch.delenv("LINE_CHANNEL_ACCESS_TOKEN", raising=False)
+    monkeypatch.delenv("LINE_USER_ID", raising=False)
+    token = login(client)
+    r = client.post("/settings/test-report", data={"csrf_token": token, "month": "2026-11"}, follow_redirects=True)
+    assert "測試月報發送失敗" in r.text
+
+
+def test_backfill_period_validation(client):
+    token = login(client)
+    r = client.post("/sync", data={"csrf_token": token, "period": "11511", "next": "/settings"}, follow_redirects=True)
+    assert "期別格式錯誤" in r.text

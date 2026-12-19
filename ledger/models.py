@@ -6,6 +6,10 @@ Additions beyond the spec, all small and documented in the Phase 1 report:
 - seller_category_map (the mapping table §6 rule 5 asks to maintain)
 - sync_runs.mode / unique_count / duplicate_count / missing_count (§4.1 rules 4a, 6)
 - alert_log (24h de-dupe of LINE ops alerts, §4.1 rule 9)
+Phase 2:
+- transactions.recurring_id + status 'draft' (§2.1 固定支出「先產生待確認草稿」)
+- monthly_reports.last_attempt_at (§8 retry backoff)
+- legacy_imports (§11: every legacy row's fate is auditable, one row per legacy id)
 """
 
 from __future__ import annotations
@@ -145,10 +149,11 @@ class Transaction(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     source: Mapped[str] = mapped_column(String(10))  # invoice | manual | recurring | legacy
     invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id"), nullable=True, unique=True)
+    recurring_id: Mapped[int | None] = mapped_column(ForeignKey("recurring_expenses.id"), nullable=True)
     category_source: Mapped[str] = mapped_column(String(20), default="none")
     category_reason: Mapped[str] = mapped_column(String(300), default="")
     is_reviewed: Mapped[bool] = mapped_column(Boolean, default=False)
-    status: Mapped[str] = mapped_column(String(10), default="active")  # active | excluded | deleted
+    status: Mapped[str] = mapped_column(String(10), default="active")  # active | draft | excluded | deleted
     amount_edited: Mapped[bool] = mapped_column(Boolean, default=False)
     review_flag: Mapped[str | None] = mapped_column(String(40), nullable=True)  # e.g. amount_changed
     created_at: Mapped[int] = mapped_column(Integer)
@@ -190,7 +195,22 @@ class MonthlyReport(Base):
     sent_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
     line_message_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     attempt_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_attempt_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_error: Mapped[str] = mapped_column(Text, default="")
+
+
+class LegacyImport(Base):
+    """One row per legacy `expenses.id`: what happened to it and why (spec §10 Phase 2 #3)."""
+
+    __tablename__ = "legacy_imports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    legacy_id: Mapped[int] = mapped_column(Integer, unique=True)
+    result: Mapped[str] = mapped_column(String(12))  # imported | deduped | uncertain
+    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"), nullable=True)
+    matched_transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"), nullable=True)
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    legacy_json: Mapped[str] = mapped_column(Text)
+    imported_at: Mapped[int] = mapped_column(Integer)
 
 
 class AlertLog(Base):

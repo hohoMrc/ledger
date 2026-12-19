@@ -7,6 +7,11 @@
     ledger hash-password               print an Argon2 hash for LEDGER_PASSWORD_HASH
     ledger new-secret                  print a random LEDGER_SESSION_SECRET
     ledger configure [--line-from F]   set secrets in the env file via hidden prompts
+    ledger monthly-report [--month M] [--dry-run]   LINE report for last month (spec §8)
+    ledger daily                       recurring expenses + backup (run by ledger-daily.timer)
+    ledger backup [--verify FILE]      back up the database now, or check a backup file
+    ledger export --format csv|json --out FILE
+    ledger import-legacy --db FILE [--apply]   dry run unless --apply (spec §10 Phase 2 #3)
 """
 
 from __future__ import annotations
@@ -164,6 +169,127 @@ def cmd_configure(args) -> int:
     return 0
 
 
+def cmd_monthly_report(args) -> int:
+    import json
+
+    from ledger.report import run_monthly_report, text_message
+    from ledger.timeutil import parse_month_key
+
+    month = None
+    if args.month:
+        try:
+            month = parse_month_key(args.month)
+        except ValueError:
+            print("月份格式要是 YYYY-MM", file=sys.stderr)
+            return 2
+    outcome = run_monthly_report(month, dry_run=args.dry_run)
+    if args.dry_run:
+        print(json.dumps(outcome.payload, ensure_ascii=False, indent=2))
+        print("----- 文字版 -----")
+        print(text_message(outcome.payload))
+        return 0
+    print(f"{outcome.month} {outcome.status} {outcome.detail}".rstrip())
+    return 1 if outcome.status in ("sync_failed", "push_failed") else 0
+
+
+def cmd_daily(_args) -> int:
+    from ledger import alerts
+    from ledger.backup import run_backup
+    from ledger.db import session_scope
+    from ledger.recurring import generate_due
+
+    log = logging.getLogger("ledger.daily")
+    code = 0
+    with session_scope() as s:
+        made = generate_due(s)
+    for g in made:
+        log.info("固定支出 %s %s %s（%s）", g.local_date, g.name, g.amount_cents, "已入帳" if g.status == "active" else "待確認")
+    try:
+        info = run_backup()
+        log.info("backup ok: %s", info.path.name)
+    except Exception as exc:  # noqa: BLE001 — report, alert, and fail the unit
+        log.error("backup failed: %s", exc)
+        with session_scope() as s:
+            alerts.send_ops_alert(s, "backup_failed", f"每日備份失敗：{exc}"[:300])
+        code = 1
+    return code
+
+
+def cmd_backup(args) -> int:
+    from pathlib import Path
+
+    from ledger.backup import integrity_ok, run_backup
+
+    if args.verify:
+        ok, detail = integrity_ok(Path(args.verify))
+        print(f"integrity_check: {detail}")
+        return 0 if ok else 1
+    info = run_backup()
+    print(f"{info.path}（{info.size:,} bytes，integrity ok）")
+    return 0
+
+
+def cmd_export(args) -> int:
+    import os
+    from pathlib import Path
+
+    from ledger.db import session_scope
+    from ledger.export import full_json, transactions_csv
+
+    with session_scope() as s:
+        data = transactions_csv(s, include_deleted=args.include_deleted) if args.format == "csv" else full_json(s)
+    out = Path(args.out)
+    old = os.umask(0o077)
+    try:
+        out.write_bytes(data)
+    finally:
+        os.umask(old)
+    print(f"{out}（{len(data):,} bytes）")
+    return 0
+
+
+def cmd_import_legacy(args) -> int:
+    from pathlib import Path
+
+    from ledger.db import session_scope
+    from ledger.legacy import apply_plan, plan_import, snapshot_legacy
+    from ledger.money import format_cents
+
+    snap_dir = Path(get_settings().backup_dir) / "legacy"
+    snapshot = snapshot_legacy(Path(args.db).expanduser(), snap_dir)
+    print(f"舊資料庫已複製為唯讀快照：{snapshot}（原檔未修改）")
+    with session_scope() as s:
+        plan = plan_import(s, snapshot)
+        print(f"舊帳 {plan.legacy_total_rows} 筆，合計 {format_cents(plan.legacy_total_cents)}")
+        labels = {"imported": "匯入", "deduped": "去重（已由發票記帳）", "uncertain": "匯入並標記待確認",
+                  "skipped_existing": "先前已匯入，略過"}
+        for key, label in labels.items():
+            print(f"  {label}：{plan.count(key)} 筆")
+        listed = [d for d in plan.decisions if d.result in ("deduped", "uncertain")]
+        if listed:
+            print("逐筆清單（去重與待確認）：")
+            for d in listed:
+                r = d.legacy
+                m = d.matched
+                match = f" ↔ 交易#{m.id} {m.local_date} {m.merchant_name} {format_cents(m.amount_cents)}" if m else ""
+                print(f"  [{labels[d.result]}] 舊#{r['id']} {d.local_date} {r.get('where_text') or ''} "
+                      f"{format_cents(d.cents)} {r['category']}：{d.reason}{match}")
+        unmapped = [d for d in plan.decisions if d.category is None and d.result != "skipped_existing"]
+        if unmapped:
+            print(f"分類無對應（進待分類）：{len(unmapped)} 筆")
+        for scope, cents, eff in plan.budgets:
+            print(f"預算：{'整體' if scope == 'overall' else scope} {format_cents(cents)}／月，自 {eff} 起")
+        for note in plan.budget_notes:
+            print(f"預算：{note}")
+        if not args.apply:
+            print("這是試算（dry run），沒有寫入。確認後加 --apply 正式匯入。")
+            s.rollback()
+            return 0
+        counts = apply_plan(s, plan)
+    print("已匯入：" + "、".join(f"{labels[k]} {v}" for k, v in counts.items()))
+    return 0
+
+
 def cmd_new_secret(_args) -> int:
     print(secrets.token_urlsafe(48))
     return 0
@@ -185,6 +311,23 @@ def main(argv: list[str] | None = None) -> int:
     p_conf.add_argument("--env", default="/etc/ledger/ledger.env")
     p_conf.add_argument("--line-from", help="從既有 .env 帶入 LINE token 與 user id（例如 ~/invoice-bot/.env）")
     p_conf.set_defaults(fn=cmd_configure)
+    p_rep = sub.add_parser("monthly-report")
+    p_rep.add_argument("--month", help="YYYY-MM；指定時不受自動重試上限限制（補發用），已送出的月份仍不會重發")
+    p_rep.add_argument("--dry-run", action="store_true", help="只印出內容，不同步、不發送、不寫入")
+    p_rep.set_defaults(fn=cmd_monthly_report)
+    sub.add_parser("daily").set_defaults(fn=cmd_daily)
+    p_bak = sub.add_parser("backup")
+    p_bak.add_argument("--verify", metavar="FILE", help="檢查備份檔的 integrity_check")
+    p_bak.set_defaults(fn=cmd_backup)
+    p_exp = sub.add_parser("export")
+    p_exp.add_argument("--format", choices=["csv", "json"], required=True)
+    p_exp.add_argument("--out", required=True)
+    p_exp.add_argument("--include-deleted", action="store_true")
+    p_exp.set_defaults(fn=cmd_export)
+    p_leg = sub.add_parser("import-legacy")
+    p_leg.add_argument("--db", required=True, help="舊 invoice-bot 的 SQLite，例如 ~/invoice-bot/data/invoice_bot.db")
+    p_leg.add_argument("--apply", action="store_true", help="正式寫入；不加只試算")
+    p_leg.set_defaults(fn=cmd_import_legacy)
     args = parser.parse_args(argv)
     return args.fn(args)
 

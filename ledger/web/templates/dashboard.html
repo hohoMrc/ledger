@@ -37,7 +37,7 @@
           {% if view.total > view.budget %}<span class="bad">超支 {{ (view.total - view.budget) | money }}</span>{% else %}剩餘 {{ (view.budget - view.total) | money }}{% endif %}</div>
       </div>
     {% else %}
-      <p class="small muted" style="margin:14px 0 0">尚未設定月預算（Phase 2 提供設定頁）。</p>
+      <p class="small muted" style="margin:14px 0 0">尚未設定月預算。<a href="{{ u('/budgets') }}">設定預算 ›</a></p>
     {% endif %}
   </section>
 
@@ -51,7 +51,9 @@
       <div class="bar-row">
         <span class="name">{% if c.category_id %}<a href="{{ u('/transactions', month=month_key, category=c.category_id) }}" style="color:inherit">{{ c.name }}</a>{% else %}<a href="{{ u('/inbox') }}" style="color:inherit">{{ c.name }}</a>{% endif %}</span>
         <span class="bar-track"><span style="width:{{ c.pct }}%;background:{{ c.color }}"></span></span>
-        <span class="val">{{ c.cents | money }} <span class="muted small">{{ '%.0f' % c.pct }}%</span></span>
+        <span class="val">{{ c.cents | money }} <span class="muted small">{{ '%.0f' % c.pct }}%</span>
+          {% set lim = budgets.get(c.category_id | string) if c.category_id else none %}
+          {% if lim %}<br><span class="small {{ 'bad' if c.cents > lim else 'muted' }}">預算 {{ '%.0f' % (c.cents / lim * 100) }}% / {{ lim | money }}</span>{% endif %}</span>
       </div>
       {% endfor %}
     </div>

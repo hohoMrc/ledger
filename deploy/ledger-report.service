@@ -1,0 +1,19 @@
+# Monthly LINE report (spec §8), run by ledger-report.timer. The command itself decides
+# whether anything is due: once per month, retries with backoff, never twice.
+[Unit]
+Description=Ledger monthly LINE report
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=<USER>
+WorkingDirectory=/home/<USER>/ledger
+EnvironmentFile=/etc/ledger/ledger.env
+ExecStart=/home/<USER>/ledger/.venv/bin/ledger monthly-report
+TimeoutStartSec=15min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/<USER>/ledger/data

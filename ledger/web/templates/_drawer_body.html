@@ -15,6 +15,23 @@
   請決定要「排除」這筆，或直接儲存表示保留。
 </div>
 {% endif %}
+{% if tx.review_flag == 'legacy_maybe_duplicate' %}
+<div class="banner warn">這筆是舊帳匯入的，同一天有一張同金額的發票，可能是同一筆消費記了兩次。若重複請刪除這筆；不是的話按「保留」。
+  <form method="post" action="{{ u('/transactions/' ~ tx.id ~ '/resolve') }}" class="actions" style="margin-top:8px">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="next" value="{{ next }}">
+    <button name="choice" value="keep" type="submit">保留，不是重複</button>
+  </form>
+</div>
+{% endif %}
+{% if tx.status == 'draft' %}
+<div class="banner warn">固定支出草稿，確認前不計入統計。
+  <form method="post" action="{{ u('/transactions/' ~ tx.id ~ '/confirm') }}" class="actions" style="margin-top:8px">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="next" value="{{ next }}">
+    <button class="primary" name="choice" value="post" type="submit">確認入帳</button>
+    <button name="choice" value="discard" type="submit">捨棄</button>
+  </form>
+</div>
+{% endif %}
 <form method="post" action="{{ u('/transactions/' ~ tx.id) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <input type="hidden" name="next" value="{{ next }}">
@@ -43,7 +60,8 @@
   <div class="field"><label for="nt">備註</label><textarea id="nt" name="note" maxlength="2000">{{ tx.note }}</textarea></div>
   <div class="field"><span class="label">狀態</span>
     <div class="chips">
-      <input type="radio" id="s1" name="status" value="active" {{ 'checked' if tx.status != 'excluded' }}><label for="s1">計入統計</label>
+      {% if tx.status == 'draft' %}<input type="radio" id="s0" name="status" value="draft" checked><label for="s0">待確認</label>{% endif %}
+      <input type="radio" id="s1" name="status" value="active" {{ 'checked' if tx.status not in ('excluded', 'draft') }}><label for="s1">計入統計</label>
       <input type="radio" id="s2" name="status" value="excluded" {{ 'checked' if tx.status == 'excluded' }}><label for="s2">排除</label>
     </div>
   </div>

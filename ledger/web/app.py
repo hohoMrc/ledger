@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -22,7 +22,17 @@ from ledger import stats
 from ledger.classify import apply_rules_to_uncategorised, remember_merchant
 from ledger.config import get_settings
 from ledger.db import session_scope
-from ledger.models import Category, Invoice, PaymentMethod, Transaction
+from ledger.models import (
+    Budget,
+    Category,
+    Invoice,
+    LegacyImport,
+    MonthlyReport,
+    PaymentMethod,
+    RecurringExpense,
+    SyncRun,
+    Transaction,
+)
 from ledger.money import AmountError, cents_to_input, format_cents, parse_user_amount
 from ledger.timeutil import (
     format_local,
@@ -135,6 +145,7 @@ def create_app() -> FastAPI:
             "sync": stats.sync_status(s, year, month),
             "inbox_count": stats.inbox_count(s),
             "attention_count": stats.attention_count(s),
+            "draft_count": stats.draft_count(s),
             "token_days_left": days_left,
             "token_expires": expires,
             "month_key": f"{year:04d}-{month:02d}",
@@ -202,18 +213,24 @@ def create_app() -> FastAPI:
         year, mon = month_from(month)
         view = stats.month_view(s, year, mon)
         ctx = header_context(s, year, mon)
-        ctx.update(view=view, recent=stats.recent(s), max_trend=max([p.cents for p in view.trend] + [1]))
+        ctx.update(view=view, recent=stats.recent(s), max_trend=max([p.cents for p in view.trend] + [1]),
+                   budgets=stats.budgets_for_month(s, year, mon))
         return render(request, "dashboard.html", ctx)
 
     @app.post("/sync", dependencies=[Depends(require_login), Depends(require_csrf)])
-    async def sync_now(request: Request, next: str = Form("")):
+    async def sync_now(request: Request, next: str = Form(""), period: str = Form("")):
+        from ledger.mcp_client import is_valid_period
         from ledger.sync import run_sync
 
+        period = period.strip()
+        if period and not is_valid_period(period):
+            flash(request, "期別格式錯誤：民國年 3 碼＋偶數月 2 碼，例如 11510", "error")
+            return RedirectResponse(safe_next(next), status_code=303)
         if sync_lock.locked():
             flash(request, "同步已在進行中，請稍候再重新整理", "warn")
             return RedirectResponse(safe_next(next), status_code=303)
         async with sync_lock:
-            result = await run_sync(None, mode="manual")
+            result = await run_sync([period] if period else None, mode="backfill" if period else "manual")
         if result.auth_failed:
             flash(request, "金鑰失效，請在發票存摺 App 重新建立金鑰並更新主機設定", "error")
         elif result.ok:
@@ -233,7 +250,7 @@ def create_app() -> FastAPI:
         if month:
             start, end = month_range(*month_from(month))
             stmt = stmt.where(Transaction.local_date >= start, Transaction.local_date < end)
-        stmt = stmt.where(Transaction.status == (status if status in ("active", "excluded", "deleted") else "active"))
+        stmt = stmt.where(Transaction.status == (status if status in ("active", "draft", "excluded", "deleted") else "active"))
         if category == "none":
             stmt = stmt.where(Transaction.category_id.is_(None))
         elif category and category.isdigit():
@@ -465,5 +482,245 @@ def create_app() -> FastAPI:
                           created_at=now, updated_at=now))
         flash(request, f"已記一筆 {format_cents(cents)}（{s.get(Category, cat).name}，{d.isoformat()}）")
         return redirect("/add") if again else redirect("/")
+
+    # ---------- drafts (recurring, auto_post=false) ----------
+
+    @app.post("/transactions/{tx_id}/confirm", dependencies=[Depends(require_login), Depends(require_csrf)])
+    def confirm_draft(request: Request, tx_id: int, choice: str = Form("post"), next: str = Form(""),
+                      s: Session = Depends(db_session)):
+        tx = get_tx(s, tx_id)
+        if tx.status != "draft":
+            flash(request, "這筆不是待確認草稿", "warn")
+        elif choice == "discard":
+            tx.status, tx.updated_at = "deleted", now_ts()
+            flash(request, f"已捨棄 {tx.local_date} {tx.merchant_name}")
+        else:
+            tx.status, tx.is_reviewed, tx.updated_at = "active", True, now_ts()
+            flash(request, f"已入帳 {tx.local_date} {tx.merchant_name} {format_cents(tx.amount_cents)}")
+        return RedirectResponse(safe_next(next, "/budgets"), status_code=303)
+
+    # ---------- budgets & recurring ----------
+
+    def this_month_key() -> str:
+        return month_key(today_local())
+
+    @app.get("/budgets", response_class=HTMLResponse, dependencies=[Depends(require_login)])
+    def budgets_page(request: Request, s: Session = Depends(db_session)):
+        from ledger.recurring import next_due
+
+        t = today_local()
+        ctx = header_context(s, t.year, t.month)
+        ctx.update(lookups(s))
+        view = stats.month_view(s, t.year, t.month)
+        spent = {str(c.category_id): c.cents for c in view.categories if c.category_id}
+        spent["overall"] = view.total
+        rules = s.scalars(select(RecurringExpense).order_by(RecurringExpense.is_active.desc(),
+                                                            RecurringExpense.day_of_month)).all()
+        drafts = s.scalars(select(Transaction).where(Transaction.status == "draft")
+                           .order_by(Transaction.local_date)).all()
+        ctx.update(budgets=stats.budgets_for_month(s, t.year, t.month), spent=spent, rules=rules,
+                   next_due={r.id: next_due(r) for r in rules}, drafts=drafts, month_label=f"{t.year} 年 {t.month} 月")
+        return render(request, "budgets.html", ctx)
+
+    @app.post("/budgets", dependencies=[Depends(require_login), Depends(require_csrf)])
+    async def save_budgets(request: Request, s: Session = Depends(db_session)):
+        form = await request.form()
+        valid_scopes = {"overall"} | {str(c.id) for c in s.scalars(select(Category))}
+        key = this_month_key()
+        t = today_local()
+        current = stats.budgets_for_month(s, t.year, t.month)
+        changed = 0
+        try:
+            for field_name, raw in form.items():
+                if not field_name.startswith("budget_"):
+                    continue
+                scope = field_name.removeprefix("budget_")
+                if scope not in valid_scopes:
+                    continue
+                cents = parse_user_amount(str(raw)) if str(raw).strip() else 0
+                if cents == current.get(scope, 0):
+                    continue
+                row = s.scalars(select(Budget).where(Budget.scope == scope, Budget.effective_from == key)).first()
+                if row is None:
+                    s.add(Budget(scope=scope, monthly_limit_cents=cents, effective_from=key))
+                else:
+                    row.monthly_limit_cents = cents
+                changed += 1
+        except AmountError as exc:
+            s.rollback()
+            flash(request, f"未儲存：{exc}", "error")
+            return redirect("/budgets")
+        flash(request, f"已更新 {changed} 項預算（自 {key} 起生效）" if changed else "預算沒有變更")
+        return redirect("/budgets")
+
+    def parse_rule_form(s: Session, name: str, amount: str, day_of_month: str, category_id: str,
+                        payment_method_id: str) -> dict:
+        name = name.strip()[:80]
+        if not name:
+            raise AmountError("請填名稱")
+        if not day_of_month.isdigit() or not 1 <= int(day_of_month) <= 31:
+            raise AmountError("每月幾號要在 1–31 之間")
+        return {"name": name, "amount_cents": parse_user_amount(amount), "day_of_month": int(day_of_month),
+                "category_id": opt_id(category_id, Category, s), "payment_method_id": opt_id(payment_method_id,
+                                                                                            PaymentMethod, s)}
+
+    @app.post("/recurring", dependencies=[Depends(require_login), Depends(require_csrf)])
+    def add_recurring(request: Request, name: str = Form(""), amount: str = Form(""), day_of_month: str = Form(""),
+                      category_id: str = Form(""), payment_method_id: str = Form(""), auto_post: str = Form(""),
+                      s: Session = Depends(db_session)):
+        from ledger.recurring import start_month_for_new_rule
+
+        try:
+            values = parse_rule_form(s, name, amount, day_of_month, category_id, payment_method_id)
+        except AmountError as exc:
+            flash(request, f"未新增：{exc}", "error")
+            return redirect("/budgets")
+        rule = RecurringExpense(**values, auto_post=bool(auto_post), is_active=True,
+                                last_generated_month=start_month_for_new_rule(today_local(), values["day_of_month"]))
+        s.add(rule)
+        flash(request, f"已新增固定支出「{rule.name}」")
+        return redirect("/budgets")
+
+    @app.post("/recurring/{rule_id}", dependencies=[Depends(require_login), Depends(require_csrf)])
+    def update_recurring(request: Request, rule_id: int, name: str = Form(""), amount: str = Form(""),
+                         day_of_month: str = Form(""), category_id: str = Form(""), payment_method_id: str = Form(""),
+                         auto_post: str = Form(""), action: str = Form("save"), s: Session = Depends(db_session)):
+        rule = s.get(RecurringExpense, rule_id)
+        if rule is None:
+            raise HTTPException(status_code=404, detail="找不到這筆固定支出")
+        if action in ("pause", "resume"):
+            rule.is_active = action == "resume"
+            if rule.is_active:
+                # resuming never back-fills the paused months
+                from ledger.recurring import start_month_for_new_rule
+                rule.last_generated_month = max(rule.last_generated_month or "",
+                                                start_month_for_new_rule(today_local(), rule.day_of_month))
+            flash(request, f"「{rule.name}」已{'恢復' if rule.is_active else '暫停'}")
+            return redirect("/budgets")
+        try:
+            values = parse_rule_form(s, name, amount, day_of_month, category_id, payment_method_id)
+        except AmountError as exc:
+            flash(request, f"未儲存：{exc}", "error")
+            return redirect("/budgets")
+        for k, v in values.items():
+            setattr(rule, k, v)
+        rule.auto_post = bool(auto_post)
+        flash(request, f"已儲存「{rule.name}」（已產生的交易不會被改動）")
+        return redirect("/budgets")
+
+    # ---------- analysis ----------
+
+    @app.get("/analysis", response_class=HTMLResponse, dependencies=[Depends(require_login)])
+    def analysis_page(request: Request, start: str | None = None, end: str | None = None,
+                      s: Session = Depends(db_session)):
+        t = today_local()
+        end_ym = month_from(end) if end else (t.year, t.month)
+        start_ym = month_from(start) if start else shift_month(*end_ym, -5)
+        if start_ym > end_ym:
+            start_ym, end_ym = end_ym, start_ym
+        a = stats.analysis(s, start_ym, end_ym)
+        ctx = header_context(s, t.year, t.month)
+        ctx.update(a=a, max_month=max(a.month_totals + [1]), max_weekday=max([w[1] for w in a.weekdays] + [1]))
+        return render(request, "analysis.html", ctx)
+
+    # ---------- settings ----------
+
+    @app.get("/settings", response_class=HTMLResponse, dependencies=[Depends(require_login)])
+    def settings_page(request: Request, s: Session = Depends(db_session)):
+        from ledger.backup import list_backups
+        from ledger.report import previous_month
+
+        t = today_local()
+        ctx = header_context(s, t.year, t.month)
+        legacy = dict(s.execute(select(LegacyImport.result, func.count()).group_by(LegacyImport.result)).all())
+        py, pm = previous_month()
+        ctx.update(
+            categories_all=s.scalars(select(Category).order_by(Category.sort_order, Category.id)).all(),
+            methods_all=s.scalars(select(PaymentMethod).order_by(PaymentMethod.sort_order, PaymentMethod.id)).all(),
+            runs=s.scalars(select(SyncRun).order_by(SyncRun.id.desc()).limit(8)).all(),
+            reports=s.scalars(select(MonthlyReport).order_by(MonthlyReport.month.desc()).limit(6)).all(),
+            backups=list_backups()[:5], legacy=legacy, line_ready=bool(get_settings().line_user_id),
+            report_month=f"{py:04d}-{pm:02d}")
+        return render(request, "settings.html", ctx)
+
+    @app.post("/settings/test-report", dependencies=[Depends(require_login), Depends(require_csrf)])
+    def test_report(request: Request, month: str = Form("")):
+        from ledger.report import send_test_report
+
+        year, mon = month_from(month)
+        try:
+            kind = send_test_report(year, mon)
+            flash(request, f"已發送 {year} 年 {mon} 月測試月報到你的 LINE（{'Flex 卡片' if kind == 'flex' else '文字版'}）")
+        except Exception as exc:  # noqa: BLE001 — show the reason, never the token
+            log.warning("test report failed: %s", type(exc).__name__)
+            flash(request, f"測試月報發送失敗：{exc}", "error")
+        return redirect("/settings")
+
+    def save_named(s: Session, model, item_id: str, name: str, active: str, sort_order: str,
+                   color: str | None = None) -> str:
+        name = name.strip()[:40]
+        if not name:
+            raise AmountError("名稱不可空白")
+        clash = s.scalars(select(model).where(model.name == name)).first()
+        obj = s.get(model, int(item_id)) if item_id.isdigit() else None
+        if clash is not None and clash is not obj:
+            raise AmountError(f"「{name}」已存在")
+        if obj is None:
+            obj = model(name=name, sort_order=0, is_active=True)
+            s.add(obj)
+        obj.name = name
+        obj.is_active = bool(active) or item_id == "new"
+        obj.sort_order = int(sort_order) if sort_order.lstrip("-").isdigit() else obj.sort_order or 0
+        if color is not None:
+            if not (len(color) == 7 and color.startswith("#") and all(c in "0123456789abcdefABCDEF" for c in color[1:])):
+                raise AmountError("顏色格式錯誤")
+            obj.color = color
+        return name
+
+    @app.post("/settings/category", dependencies=[Depends(require_login), Depends(require_csrf)])
+    def save_category(request: Request, id: str = Form("new"), name: str = Form(""), color: str = Form("#9AA3B2"),
+                      active: str = Form(""), sort_order: str = Form("0"), s: Session = Depends(db_session)):
+        try:
+            saved = save_named(s, Category, id, name, active, sort_order, color)
+            flash(request, f"分類「{saved}」已儲存")
+        except AmountError as exc:
+            s.rollback()
+            flash(request, f"未儲存：{exc}", "error")
+        return redirect("/settings")
+
+    @app.post("/settings/payment-method", dependencies=[Depends(require_login), Depends(require_csrf)])
+    def save_method(request: Request, id: str = Form("new"), name: str = Form(""), active: str = Form(""),
+                    sort_order: str = Form("0"), s: Session = Depends(db_session)):
+        try:
+            saved = save_named(s, PaymentMethod, id, name, active, sort_order)
+            flash(request, f"付款方式「{saved}」已儲存")
+        except AmountError as exc:
+            s.rollback()
+            flash(request, f"未儲存：{exc}", "error")
+        return redirect("/settings")
+
+    # ---------- export ----------
+
+    @app.get("/export.csv", dependencies=[Depends(require_login)])
+    def export_csv(month: str | None = None, s: Session = Depends(db_session)):
+        from ledger.export import transactions_csv
+
+        start = end = None
+        name = "ledger-all"
+        if month:
+            start, end = month_range(*month_from(month))
+            name = f"ledger-{start[:7]}"
+        body = transactions_csv(s, start, end)
+        return Response(body, media_type="text/csv; charset=utf-8", headers={
+            "Content-Disposition": f'attachment; filename="{name}.csv"', "Cache-Control": "no-store"})
+
+    @app.get("/export.json", dependencies=[Depends(require_login)])
+    def export_json(s: Session = Depends(db_session)):
+        from ledger.export import full_json
+
+        return Response(full_json(s), media_type="application/json", headers={
+            "Content-Disposition": f'attachment; filename="ledger-{today_local().isoformat()}.json"',
+            "Cache-Control": "no-store"})
+
 
     return app

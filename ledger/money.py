@@ -52,5 +52,5 @@ def format_cents(cents: int, sign: bool = False) -> str:
 
 
 def cents_to_input(cents: int) -> str:
-    whole, frac = divmod(cents, 100)
-    return f"{whole}" + (f".{frac:02d}" if frac else "")
+    whole, frac = divmod(abs(cents), 100)
+    return ("-" if cents < 0 else "") + f"{whole}" + (f".{frac:02d}" if frac else "")

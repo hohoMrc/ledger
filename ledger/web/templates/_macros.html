@@ -7,7 +7,9 @@
   {% if tx.review_flag == 'amount_changed' %}<span class="tag flag">金額有異動</span>{% endif %}
   {% if tx.invoice and tx.invoice.missing_since and not tx.is_reviewed %}<span class="tag flag">發票已消失</span>{% endif %}
   {% if tx.invoice and tx.invoice.duplicate_suspect and not tx.is_reviewed %}<span class="tag flag">疑似重複</span>{% endif %}
+  {% if tx.review_flag == 'legacy_maybe_duplicate' %}<span class="tag flag">可能與發票重複</span>{% endif %}
   {% if tx.status == 'excluded' %}<span class="tag">已排除</span>{% endif %}
+  {% if tx.status == 'draft' %}<span class="tag flag">待確認</span>{% endif %}
 {%- endmacro %}
 
 {% macro amount(tx) -%}

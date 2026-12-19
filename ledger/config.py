@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,8 @@ class Settings:
     password_hash: str
     session_secret: str
     cookie_secure: bool
+    backup_dir: str
+    backup_keep_days: int
 
 
 def _parse_date(value: str) -> date | None:
@@ -47,4 +50,13 @@ def get_settings() -> Settings:
         password_hash=env("LEDGER_PASSWORD_HASH", ""),
         session_secret=env("LEDGER_SESSION_SECRET", ""),
         cookie_secure=env("LEDGER_COOKIE_SECURE", "1") != "0",
+        backup_dir=env("LEDGER_BACKUP_DIR", "") or _default_backup_dir(env("DATABASE_URL", "sqlite:///data/ledger.db")),
+        backup_keep_days=int(env("LEDGER_BACKUP_KEEP_DAYS", "30") or 30),
     )
+
+
+def _default_backup_dir(database_url: str) -> str:
+    """Next to the database: data/ledger.db -> data/backups."""
+    if database_url.startswith("sqlite:///"):
+        return str(Path(database_url.removeprefix("sqlite:///")).parent / "backups")
+    return "backups"

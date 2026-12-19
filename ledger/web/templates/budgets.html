@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% set active = "budgets" %}
+{% block title %}預算與固定支出 · 帳本{% endblock %}
+{% block content %}
+<div class="topbar"><h1>預算與固定支出</h1></div>
+{% include "_status.html" %}
+
+<div class="grid">
+  {% if drafts %}
+  <section class="card span-12">
+    <h2>待確認的固定支出（{{ drafts | length }}）</h2>
+    <p class="small muted">確認前不計入統計與預算。</p>
+    <div class="list">
+      {% for tx in drafts %}
+      <div class="row">
+        <div style="min-width:0"><div class="title">{{ tx.merchant_name }}</div>
+          <div class="meta"><span class="num">{{ tx.local_date }}</span>{% if tx.category %}<span class="tag cat" style="background:{{ tx.category.color }}">{{ tx.category.name }}</span>{% endif %}<span class="num">{{ tx.amount_cents | money }}</span></div></div>
+        <form method="post" action="{{ u('/transactions/' ~ tx.id ~ '/confirm') }}" class="actions">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="next" value="{{ u('/budgets') }}">
+          <button class="primary" name="choice" value="post" type="submit">確認入帳</button>
+          <button name="choice" value="discard" type="submit">捨棄</button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="card span-12">
+    <h2>{{ month_label }}預算</h2>
+    <p class="small muted">金額留空代表不設預算。修改從本月起生效，過去月份維持當時的設定。</p>
+    <form method="post" action="{{ u('/budgets') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="budget-grid">
+        {% set lim = budgets.get('overall') %}{% set used = spent.get('overall', 0) %}
+        <label for="b-overall" class="strong">整體</label>
+        <input id="b-overall" name="budget_overall" inputmode="decimal" class="num" value="{{ lim | money_input if lim }}" placeholder="未設定">
+        <span class="small {{ 'bad' if lim and used > lim else 'muted' }} num">{% if lim %}已用 {{ used | money }}（{{ '%.0f' % (used / lim * 100) }}%）{% else %}本月 {{ used | money }}{% endif %}</span>
+        {% for c in categories %}
+        {% set lim = budgets.get(c.id | string) %}{% set used = spent.get(c.id | string, 0) %}
+        <label for="b-{{ c.id }}"><span class="dot" style="background:{{ c.color }}"></span> {{ c.name }}</label>
+        <input id="b-{{ c.id }}" name="budget_{{ c.id }}" inputmode="decimal" class="num" value="{{ lim | money_input if lim }}" placeholder="未設定">
+        <span class="small {{ 'bad' if lim and used > lim else 'muted' }} num">{% if lim %}已用 {{ used | money }}（{{ '%.0f' % (used / lim * 100) }}%）{% else %}本月 {{ used | money }}{% endif %}</span>
+        {% endfor %}
+      </div>
+      <div class="actions" style="margin-top:14px"><button class="primary" type="submit">儲存預算</button></div>
+    </form>
+  </section>
+
+  <section class="card span-12">
+    <h2>固定支出</h2>
+    <p class="small muted">每月在設定日自動產生一筆。「自動入帳」關閉時先產生待確認草稿。日期超過當月天數時（例如 31 號）會在月底產生。新增時若本月的日子已過，從下個月開始。</p>
+    {% if rules %}
+    <div class="list">
+      {% for r in rules %}
+      <details class="row rule" style="grid-template-columns:1fr">
+        <summary>
+          <span class="title">{{ r.name }}</span>
+          <span class="meta"><span class="num">{{ r.amount_cents | money }}</span><span>每月 {{ r.day_of_month }} 號</span>
+            {% if r.is_active %}<span>下次 {{ next_due[r.id] }}</span>{% else %}<span class="tag">已暫停</span>{% endif %}
+            <span class="tag">{{ '自動入帳' if r.auto_post else '先確認' }}</span></span>
+        </summary>
+        <form method="post" action="{{ u('/recurring/' ~ r.id) }}" class="rule-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          {% with rule=r %}{% include "_rule_fields.html" %}{% endwith %}
+          <div class="actions">
+            <button class="primary" type="submit" name="action" value="save">儲存</button>
+            <button type="submit" name="action" value="{{ 'pause' if r.is_active else 'resume' }}">{{ '暫停' if r.is_active else '恢復' }}</button>
+          </div>
+        </form>
+      </details>
+      {% endfor %}
+    </div>
+    {% else %}<div class="empty">還沒有固定支出。房租、訂閱、保險可以在下面新增。</div>{% endif %}
+    <details {{ 'open' if not rules }} style="margin-top:12px">
+      <summary>＋ 新增固定支出</summary>
+      <form method="post" action="{{ u('/recurring') }}" class="rule-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        {% with rule=none %}{% include "_rule_fields.html" %}{% endwith %}
+        <div class="actions"><button class="primary" type="submit">新增</button></div>
+      </form>
+    </details>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% set active = "analysis" %}
+{% block title %}分析 · 帳本{% endblock %}
+{% block content %}
+<div class="topbar">
+  <h1>分析</h1>
+  <form method="get" action="{{ u('/analysis') }}" class="filters" style="margin:0">
+    <input type="month" name="start" value="{{ a.start_key }}" aria-label="起始月份">
+    <span class="muted">至</span>
+    <input type="month" name="end" value="{{ a.end_key }}" aria-label="結束月份">
+    <button type="submit">套用</button>
+  </form>
+</div>
+{% include "_status.html" %}
+
+{% if a.total == 0 %}
+<section class="card"><div class="empty">這段期間沒有交易。換個月份範圍，或先同步發票。</div></section>
+{% else %}
+<div class="grid">
+  <section class="card span-12">
+    <h2>分類月趨勢 <span class="small">（{{ a.months | length }} 個月合計 {{ a.total | money }}）</span></h2>
+    <div class="table-wrap">
+      <table class="matrix">
+        <thead><tr><th>分類</th>{% for k in a.months %}<th class="num">{{ k[2:4] }}/{{ k[5:] }}</th>{% endfor %}<th class="num">合計</th></tr></thead>
+        <tbody>
+          {% for c in a.category_matrix %}
+          <tr><td><span class="dot" style="background:{{ c.color }}"></span> {{ c.name }}</td>
+            {% for v in c.cells %}<td class="num {{ 'muted' if v == 0 }}">{{ (v // 100) | string if v else '–' }}</td>{% endfor %}
+            <td class="num strong">{{ c.total | money }}</td></tr>
+          {% endfor %}
+        </tbody>
+        <tfoot><tr><td>每月合計</td>{% for v in a.month_totals %}<td class="num strong">{{ (v // 100) }}</td>{% endfor %}<td class="num strong">{{ a.total | money }}</td></tr></tfoot>
+      </table>
+    </div>
+    <p class="small muted">表內金額以元為單位，不含角。</p>
+  </section>
+
+  <section class="card span-6">
+    <h2>店家排行</h2>
+    <div class="list">
+      {% for name, cents, n in a.merchants %}
+      <div class="row"><div class="title">{{ loop.index }}. {{ name }} <span class="muted small">{{ n }} 筆</span></div><div class="amount">{{ cents | money }}</div></div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="card span-6">
+    <h2>付款方式分布</h2>
+    <div class="bars">
+      {% for name, cents, n, pct in a.payments %}
+      <div class="bar-row">
+        <span class="name {{ 'muted' if name == '未標記' }}">{{ name }}</span>
+        <span class="bar-track"><span style="width:{{ pct }}%;background:{{ '#4A5160' if name == '未標記' else '#E8B34B' }}"></span></span>
+        <span class="val">{{ cents | money }} <span class="muted small">{{ '%.0f' % pct }}%</span></span>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="small muted">「未標記」是發票同步時無法得知付款方式的部分，可在交易中補上或用「記住這家店」建立規則。</p>
+  </section>
+
+  <section class="card span-6">
+    <h2>發票覆蓋率</h2>
+    <p class="small muted" style="margin-top:-6px">發票來源金額 ÷ 總支出。越低代表越多支出靠手動、固定支出或舊帳記錄。</p>
+    <div class="bars">
+      {% for k, inv, tot, pct in a.coverage %}
+      <div class="bar-row">
+        <span class="name num">{{ k }}</span>
+        <span class="bar-track"><span style="width:{{ pct or 0 }}%;background:#4CC38A"></span></span>
+        <span class="val">{% if pct is none %}<span class="muted">無支出</span>{% else %}{{ '%.0f' % pct }}% <span class="muted small">{{ inv | money }}</span>{% endif %}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="card span-6">
+    <h2>星期幾支出分布</h2>
+    <div class="bars">
+      {% for label, cents, n in a.weekdays %}
+      <div class="bar-row">
+        <span class="name">{{ label }}</span>
+        <span class="bar-track"><span style="width:{{ ((cents if cents > 0 else 0) / max_weekday * 100) }}%;background:#7C8CF8"></span></span>
+        <span class="val">{{ cents | money }} <span class="muted small">{{ n }} 筆</span></span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endif %}
+{% endblock %}

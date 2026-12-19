@@ -1,0 +1,9 @@
+[Unit]
+Description=Monthly LINE report: hourly 09:00-21:00 on the 3rd-10th (the command sends at most once a month)
+
+[Timer]
+OnCalendar=*-*-03..10 09..21:00:00 Asia/Taipei
+Persistent=true
+
+[Install]
+WantedBy=timers.target

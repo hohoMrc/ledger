@@ -1,0 +1,18 @@
+# Recurring expenses + database backup, run by ledger-daily.timer. Exit 1 = backup failed (an ops alert is sent).
+[Unit]
+Description=Ledger daily housekeeping (固定支出、備份)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=<USER>
+WorkingDirectory=/home/<USER>/ledger
+EnvironmentFile=/etc/ledger/ledger.env
+ExecStart=/home/<USER>/ledger/.venv/bin/ledger daily
+TimeoutStartSec=10min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/<USER>/ledger/data

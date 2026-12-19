@@ -22,5 +22,6 @@
     <button type="submit" class="small">立即同步</button>
   </form>
   {% if inbox_count %}<a href="{{ u('/inbox') }}">待分類 {{ inbox_count }} 筆</a>{% endif %}
+  {% if draft_count %}<a href="{{ u('/budgets') }}">固定支出待確認 {{ draft_count }} 筆</a>{% endif %}
   {% if attention_count %}<a href="{{ u('/transactions', attention=1) }}" class="bad">需確認 {{ attention_count }} 筆</a>{% endif %}
 </div>

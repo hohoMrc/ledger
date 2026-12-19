@@ -24,6 +24,7 @@
   </select>
   <select name="status" aria-label="狀態">
     <option value="">有效</option>
+    <option value="draft" {{ 'selected' if f.status == 'draft' }}>待確認（固定支出）</option>
     <option value="excluded" {{ 'selected' if f.status == 'excluded' }}>已排除</option>
     <option value="deleted" {{ 'selected' if f.status == 'deleted' }}>已刪除</option>
   </select>

@@ -16,23 +16,46 @@ from ledger.timeutil import now_ts
 
 log = logging.getLogger("ledger.alerts")
 
-ALLOWED_KINDS = {"mcp_auth_failed", "mcp_token_expiring", "sync_failing"}
+ALLOWED_KINDS = {"mcp_auth_failed", "mcp_token_expiring", "sync_failing", "monthly_report_failing", "backup_failed"}
 DEDUPE_SECONDS = 24 * 3600
 
 PushFn = Callable[[str], None]
 
 
-def line_push_text(text: str) -> None:
-    from linebot.v3.messaging import ApiClient, Configuration, MessagingApi, PushMessageRequest, TextMessage
+class AlreadyAccepted(Exception):
+    """LINE answered 409 to a retry key it already accepted: the message was delivered before."""
+
+
+def line_push(messages: list, retry_key: str | None = None) -> str | None:
+    """Push SDK message objects to LINE_USER_ID. Returns the first sent message id.
+
+    A stable `retry_key` makes LINE drop a duplicate of a request it already accepted
+    (within 24 hours), so a timeout followed by a retry never delivers twice."""
+    from linebot.v3.messaging import ApiClient, Configuration, MessagingApi, PushMessageRequest
+    from linebot.v3.messaging.exceptions import ApiException
 
     settings = get_settings()
     if not settings.line_channel_access_token or not settings.line_user_id:
         raise RuntimeError("LINE_CHANNEL_ACCESS_TOKEN / LINE_USER_ID 未設定")
     with ApiClient(Configuration(access_token=settings.line_channel_access_token)) as client:
-        MessagingApi(client).push_message(
-            PushMessageRequest(to=settings.line_user_id, messages=[TextMessage(text=text)]),
-            x_line_retry_key=str(uuid.uuid4()),
-        )
+        try:
+            resp = MessagingApi(client).push_message(
+                PushMessageRequest(to=settings.line_user_id, messages=messages),
+                x_line_retry_key=retry_key or str(uuid.uuid4()),
+            )
+        except ApiException as exc:
+            if exc.status == 409:
+                raise AlreadyAccepted from None
+            # never surface headers or body: they can echo request details
+            raise RuntimeError(f"LINE API 回應 HTTP {exc.status}") from None
+    sent = getattr(resp, "sent_messages", None) or []
+    return getattr(sent[0], "id", None) if sent else None
+
+
+def line_push_text(text: str) -> None:
+    from linebot.v3.messaging import TextMessage
+
+    line_push([TextMessage(text=text)])
 
 
 def send_ops_alert(session: Session, kind: str, text: str, push: PushFn | None = None) -> bool:

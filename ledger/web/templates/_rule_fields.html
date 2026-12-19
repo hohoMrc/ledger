@@ -1,0 +1,13 @@
+{% set rid = rule.id if rule else 'new' %}
+<div class="rule-grid">
+  <div class="field"><label for="rn-{{ rid }}">名稱</label><input id="rn-{{ rid }}" name="name" maxlength="80" required value="{{ rule.name if rule }}" placeholder="例如 房租"></div>
+  <div class="field"><label for="ra-{{ rid }}">金額</label><input id="ra-{{ rid }}" name="amount" inputmode="decimal" class="num" required value="{{ rule.amount_cents | money_input if rule }}"></div>
+  <div class="field"><label for="rd-{{ rid }}">每月幾號</label><input id="rd-{{ rid }}" name="day_of_month" type="number" min="1" max="31" required value="{{ rule.day_of_month if rule else 1 }}"></div>
+  <div class="field"><label for="rc-{{ rid }}">分類</label>
+    <select id="rc-{{ rid }}" name="category_id"><option value="">未分類</option>
+      {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if rule and rule.category_id == c.id }}>{{ c.name }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="rp-{{ rid }}">付款方式</label>
+    <select id="rp-{{ rid }}" name="payment_method_id"><option value="">未標記</option>
+      {% for m in methods %}<option value="{{ m.id }}" {{ 'selected' if rule and rule.payment_method_id == m.id }}>{{ m.name }}</option>{% endfor %}</select></div>
+</div>
+<label class="check" style="margin-bottom:12px"><input type="checkbox" name="auto_post" value="1" {{ 'checked' if rule and rule.auto_post }}> 自動入帳（不勾則先產生待確認草稿）</label>
