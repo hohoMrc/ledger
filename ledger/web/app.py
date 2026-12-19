@@ -25,6 +25,7 @@ from ledger.db import session_scope
 from ledger.models import (
     Budget,
     Category,
+    CategoryRule,
     Invoice,
     LegacyImport,
     MonthlyReport,
@@ -336,8 +337,8 @@ def create_app() -> FastAPI:
         now = now_ts()
         if new_cat != tx.category_id:
             tx.category_id = new_cat
-            tx.category_source = "manual" if new_cat else "none"
-            tx.category_reason = "手動指定" if new_cat else ""
+            tx.category_source = "manual"
+            tx.category_reason = "手動指定" if new_cat else "手動設為未分類"
         tx.payment_method_id = new_pm
         if new_amount != tx.amount_cents:
             tx.amount_cents = new_amount
@@ -394,30 +395,105 @@ def create_app() -> FastAPI:
         next_url = safe_next(str(form.get("next", "")), "/transactions")
         try:
             cat = opt_id(str(form.get("category_id", "")), Category, s)
+            pm = opt_id(str(form.get("payment_method_id", "")), PaymentMethod, s)
         except AmountError:
-            cat = None
-        if not ids or cat is None:
-            flash(request, "請勾選交易並選擇分類", "warn")
+            cat = pm = None
+        if not ids or (cat is None and pm is None):
+            flash(request, "請勾選交易，並選擇要改的分類或付款方式", "warn")
             return RedirectResponse(next_url, status_code=303)
         now = now_ts()
         for tx in s.scalars(select(Transaction).where(Transaction.id.in_(ids))).all():
-            tx.category_id, tx.category_source, tx.category_reason = cat, "manual", "手動指定（批次）"
+            if cat is not None:
+                tx.category_id, tx.category_source, tx.category_reason = cat, "manual", "手動指定（批次）"
+            if pm is not None:
+                tx.payment_method_id = pm
             tx.is_reviewed, tx.updated_at = True, now
-        flash(request, f"已將 {len(ids)} 筆改為「{s.get(Category, cat).name}」")
+        parts = []
+        if cat is not None:
+            parts.append(f"分類「{s.get(Category, cat).name}」")
+        if pm is not None:
+            parts.append(f"付款方式「{s.get(PaymentMethod, pm).name}」")
+        flash(request, f"已將 {len(ids)} 筆設為" + "、".join(parts))
         return RedirectResponse(next_url, status_code=303)
 
     # ---------- inbox ----------
 
+    INBOX_GROUPS_PER_PAGE = 40
+
     @app.get("/inbox", response_class=HTMLResponse, dependencies=[Depends(require_login)])
-    def inbox(request: Request, s: Session = Depends(db_session)):
-        rows = s.scalars(select(Transaction).options(selectinload(Transaction.invoice))
+    def inbox(request: Request, page: int = 1, s: Session = Depends(db_session)):
+        """Grouped by store (fix L2-3): one choice categorises the whole group. Every
+        uncategorised transaction is loaded, so the total matches the badge (fix L3);
+        only the groups are paged."""
+        rows = s.scalars(select(Transaction).options(selectinload(Transaction.invoice).selectinload(Invoice.items))
                          .where(Transaction.status == "active", Transaction.category_id.is_(None))
-                         .order_by(Transaction.local_date.desc(), Transaction.id.desc()).limit(PAGE_SIZE)).all()
+                         .order_by(Transaction.local_date.desc(), Transaction.id.desc())).all()
+        groups: dict[str, dict] = {}
+        for tx in rows:
+            key = tx.merchant_name.strip() or "（未填店家）"
+            g = groups.setdefault(key, {"name": key, "txs": [], "total": 0, "samples": []})
+            g["txs"].append(tx)
+            g["total"] += tx.signed_cents
+            if tx.invoice is not None:
+                for it in tx.invoice.items:
+                    if it.name not in g["samples"] and len(g["samples"]) < 4:
+                        g["samples"].append(it.name)
+        ordered = sorted(groups.values(), key=lambda g: (-len(g["txs"]), -g["total"], g["name"]))
+        pages = max(1, -(-len(ordered) // INBOX_GROUPS_PER_PAGE))
+        page = min(max(page, 1), pages)
+        first = (page - 1) * INBOX_GROUPS_PER_PAGE
         t = today_local()
         ctx = header_context(s, t.year, t.month)
         ctx.update(lookups(s))
-        ctx.update(rows=rows)
+        ctx.update(groups=ordered[first:first + INBOX_GROUPS_PER_PAGE], total_tx=len(rows), total_groups=len(ordered),
+                   page=page, pages=pages, first=first + 1, last=min(first + INBOX_GROUPS_PER_PAGE, len(ordered)))
         return render(request, "inbox.html", ctx)
+
+    @app.post("/inbox-group", dependencies=[Depends(require_login), Depends(require_csrf)])
+    def inbox_group(request: Request, merchant: str = Form(""), category_id: str = Form(""),
+                    remember: str = Form(""), page: str = Form("1"), s: Session = Depends(db_session)):
+        try:
+            cat = opt_id(category_id, Category, s)
+        except AmountError:
+            cat = None
+        if cat is None:
+            flash(request, "請選擇分類", "warn")
+            return redirect("/inbox", page=page)
+        stmt = select(Transaction).where(Transaction.status == "active", Transaction.category_id.is_(None))
+        stmt = stmt.where(Transaction.merchant_name == ("" if merchant == "（未填店家）" else merchant))
+        txs = s.scalars(stmt).all()
+        if not txs:
+            flash(request, "這組交易已經分類過了", "warn")
+            return redirect("/inbox", page=page)
+        now = now_ts()
+        for tx in txs:
+            tx.category_id, tx.category_source, tx.category_reason = cat, "manual", "手動指定（待分類整組）"
+            tx.is_reviewed, tx.updated_at = True, now
+        name = s.get(Category, cat).name
+        message = f"「{merchant}」{len(txs)} 筆已分類為「{name}」"
+        if remember and remember_merchant(s, txs[0], cat) is not None:
+            s.flush()
+            extra = apply_rules_to_uncategorised(s)
+            message += "，已記住這家店" + (f"，另外 {extra} 筆也依規則分好了" if extra else "")
+        flash(request, message)
+        return redirect("/inbox", page=page)
+
+    @app.get("/reclassify", response_class=HTMLResponse, dependencies=[Depends(require_login)])
+    def reclassify_preview(request: Request, s: Session = Depends(db_session)):
+        from ledger.classify import preview_reclassify
+
+        t = today_local()
+        ctx = header_context(s, t.year, t.month)
+        ctx.update(p=preview_reclassify(s))
+        return render(request, "reclassify.html", ctx)
+
+    @app.post("/reclassify", dependencies=[Depends(require_login), Depends(require_csrf)])
+    def reclassify_apply(request: Request, s: Session = Depends(db_session)):
+        before = stats.inbox_count(s)
+        changed = apply_rules_to_uncategorised(s)
+        s.flush()
+        flash(request, f"已依規則分類 {changed} 筆；待分類 {before} → {stats.inbox_count(s)} 筆")
+        return redirect("/inbox")
 
     @app.post("/inbox/{tx_id}", response_class=HTMLResponse,
               dependencies=[Depends(require_login), Depends(require_csrf)])
@@ -454,7 +530,13 @@ def create_app() -> FastAPI:
     @app.get("/add", response_class=HTMLResponse, dependencies=[Depends(require_login)])
     def add_form(request: Request, s: Session = Depends(db_session)):
         ctx = lookups(s)
-        ctx.update(error="", values={"local_date": today_local().isoformat()})
+        last_pm = s.scalar(select(Transaction.payment_method_id).where(
+            Transaction.source == "manual", Transaction.payment_method_id.is_not(None))
+            .order_by(Transaction.created_at.desc(), Transaction.id.desc()).limit(1))
+        if last_pm is None:
+            last_pm = s.scalar(select(PaymentMethod.id).where(PaymentMethod.name == "現金", PaymentMethod.is_active))
+        ctx.update(error="", values={"local_date": today_local().isoformat(),
+                                     "payment_method_id": str(last_pm) if last_pm else ""})
         return render(request, "add.html", ctx)
 
     @app.post("/add", response_class=HTMLResponse, dependencies=[Depends(require_login), Depends(require_csrf)])
@@ -640,7 +722,19 @@ def create_app() -> FastAPI:
         ctx = header_context(s, t.year, t.month)
         legacy = dict(s.execute(select(LegacyImport.result, func.count()).group_by(LegacyImport.result)).all())
         py, pm = previous_month()
-        ctx.update(
+        latest = s.scalars(select(SyncRun).where(SyncRun.mode != "backfill", SyncRun.status != "running")
+                           .order_by(SyncRun.id.desc())).first()
+        last_periods = []
+        if latest is not None:
+            last_periods = sorted({r.period for r in s.scalars(select(SyncRun).where(
+                SyncRun.mode == latest.mode, SyncRun.started_at >= latest.started_at - 300,
+                SyncRun.started_at <= latest.started_at + 300))}, reverse=True)
+        since = now_ts() - 30 * 86400
+        new_n, cat_n = s.execute(select(func.coalesce(func.sum(SyncRun.inserted_count), 0),
+                                        func.coalesce(func.sum(SyncRun.categorised_count), 0))
+                                 .where(SyncRun.started_at >= since)).one()
+        ctx.update(last_periods=last_periods, hit_new=int(new_n), hit_cat=int(cat_n),
+                   rule_count=s.scalar(select(func.count()).select_from(CategoryRule)) or 0,
             categories_all=s.scalars(select(Category).order_by(Category.sort_order, Category.id)).all(),
             methods_all=s.scalars(select(PaymentMethod).order_by(PaymentMethod.sort_order, PaymentMethod.id)).all(),
             runs=s.scalars(select(SyncRun).order_by(SyncRun.id.desc()).limit(8)).all(),

@@ -35,9 +35,9 @@
     <p class="small muted">表內金額以元為單位，不含角。</p>
   </section>
 
-  <section class="card span-6">
-    <h2>店家排行</h2>
-    <div class="list">
+  <section class="card span-12">
+    <h2>店家排行 Top {{ a.merchants | length }}</h2>
+    <div class="list two-col">
       {% for name, cents, n in a.merchants %}
       <div class="row"><div class="title">{{ loop.index }}. {{ name }} <span class="muted small">{{ n }} 筆</span></div><div class="amount">{{ cents | money }}</div></div>
       {% endfor %}
@@ -55,7 +55,8 @@
       </div>
       {% endfor %}
     </div>
-    <p class="small muted">「未標記」是發票同步時無法得知付款方式的部分，可在交易中補上或用「記住這家店」建立規則。</p>
+    {% set unmarked = a.payments | selectattr(0, 'equalto', '未標記') | first %}
+    <p class="small muted">{% if unmarked %}「未標記」占 {{ '%.0f' % unmarked[3] }}%：{% endif %}發票同步本身不含付款方式，所以發票交易預設都是未標記。可在交易頁勾選多筆批次標記，或在交易編輯時選付款方式並勾「記住這家店」，之後同店發票會自動帶入。</p>
   </section>
 
   <section class="card span-6">

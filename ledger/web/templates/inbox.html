@@ -2,29 +2,54 @@
 {% set active = "inbox" %}
 {% block title %}待分類 · 帳本{% endblock %}
 {% block content %}
-<div class="topbar"><h1>待分類</h1><span class="muted">{{ rows | length }} 筆</span></div>
+<div class="topbar">
+  <h1>待分類</h1><span class="muted num">共 {{ total_tx }} 筆 · {{ total_groups }} 家店</span>
+  <div class="grow"></div>
+  {% if total_tx %}<a class="btn" href="{{ u('/reclassify') }}">重新套用規則</a>{% endif %}
+</div>
 {% include "_status.html" %}
-{% if rows %}
-<p class="muted small">點一個分類就完成。勾「記住這家店」會建立規則，同店的其他未分類交易也會一起套用。</p>
+{% if groups %}
+<p class="muted small">同一家店合併成一張卡，點一次分類就套用整組。「記住這家店」預設勾選，之後同店的新發票會自動分類。</p>
+{% if pages > 1 %}<p class="small muted num">顯示第 {{ first }}–{{ last }} 家（共 {{ total_groups }} 家、{{ total_tx }} 筆），依筆數排序。</p>{% endif %}
 <section class="card"><div class="list">
-  {% for tx in rows %}
-  <div class="row" id="inbox-{{ tx.id }}" style="grid-template-columns:1fr">
+  {% for g in groups %}
+  <div class="row group" style="grid-template-columns:1fr">
     <div style="display:flex;justify-content:space-between;gap:12px">
-      <div style="min-width:0"><div class="title">{{ tx.merchant_name or '（未填店家）' }}</div>
-        <div class="meta"><span class="num">{{ tx.local_date }}</span><span class="tag">{{ SOURCES[tx.source] }}</span>
-          {% if tx.invoice and tx.invoice.items %}<span class="small">{{ tx.invoice.items[:3] | map(attribute='name') | join('、') }}{% if tx.invoice.items | length > 3 %}…{% endif %}</span>{% endif %}</div></div>
-      <span class="amount">{{ tx.signed_cents | money }}</span>
+      <div style="min-width:0"><div class="title">{{ g.name }}</div>
+        <div class="meta"><span class="num">{{ g.txs | length }} 筆</span>
+          <span class="num">{{ g.txs[-1].local_date }}{% if g.txs | length > 1 %} – {{ g.txs[0].local_date }}{% endif %}</span>
+          {% if g.samples %}<span class="small">{{ g.samples | join('、') }}</span>{% endif %}</div></div>
+      <span class="amount">{{ g.total | money }}</span>
     </div>
-    <form method="post" action="{{ u('/inbox/' ~ tx.id) }}" hx-post="{{ u('/inbox/' ~ tx.id) }}" hx-target="#inbox-{{ tx.id }}" hx-swap="outerHTML">
+    <form method="post" action="{{ u('/inbox-group') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="merchant" value="{{ g.name }}">
+      <input type="hidden" name="page" value="{{ page }}">
       <div class="chips" style="margin:8px 0">
         {% for c in categories %}<button type="submit" name="category_id" value="{{ c.id }}">{{ c.name }}</button>{% endfor %}
       </div>
-      <label class="check"><input type="checkbox" name="remember" value="1"> 記住這家店</label>
+      <label class="check"><input type="checkbox" name="remember" value="1" checked> 記住這家店</label>
     </form>
+    {% if g.txs | length > 1 %}
+    <details><summary class="small">逐筆檢視（{{ g.txs | length }}）</summary>
+      <div class="list">
+        {% for tx in g.txs %}
+        <a class="row" href="{{ u('/transactions/' ~ tx.id ~ '/edit', next=u('/inbox', page=page)) }}" hx-get="{{ u('/transactions/' ~ tx.id ~ '/edit', next=u('/inbox', page=page)) }}" hx-target="#drawer" style="color:inherit">
+          <span class="small num">{{ tx.local_date }}</span><span class="amount small">{{ tx.signed_cents | money }}</span></a>
+        {% endfor %}
+      </div>
+    </details>
+    {% endif %}
   </div>
   {% endfor %}
 </div></section>
+{% if pages > 1 %}
+<div class="actions" style="margin-top:12px;justify-content:center">
+  {% if page > 1 %}<a class="btn" href="{{ u('/inbox', page=page - 1) }}">‹ 上一頁</a>{% endif %}
+  <span class="muted small num">第 {{ page }} / {{ pages }} 頁</span>
+  {% if page < pages %}<a class="btn" href="{{ u('/inbox', page=page + 1) }}">下一頁 ›</a>{% endif %}
+</div>
+{% endif %}
 {% else %}
 <section class="card"><div class="empty">全部分類完成，沒有待處理的交易。</div></section>
 {% endif %}

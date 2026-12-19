@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% set active = "inbox" %}
+{% block title %}重新套用規則 · 帳本{% endblock %}
+{% block content %}
+<div class="topbar"><h1>重新套用規則（試算）</h1></div>
+{% include "_status.html" %}
+<section class="card">
+  <p>目前待分類 <strong class="num">{{ inbox_count }}</strong> 筆。可重新套用的發票交易 <strong class="num">{{ p.candidates }}</strong> 筆中，預計命中 <strong class="num">{{ p.hits }}</strong> 筆；套用後待分類剩約 <strong class="num">{{ inbox_count - p.hits }}</strong> 筆。</p>
+  <p class="small muted">只會處理還沒有分類的發票交易。你手動指定過的分類，包括手動設為「未分類」的，都不會被改動。</p>
+  {% if p.hits %}
+  <div class="grid" style="margin-top:8px">
+    <div class="span-6"><h2>預計分類分布</h2>
+      <div class="list">{% for name, n in p.by_category %}<div class="row"><div class="title">{{ name }}</div><div class="num">{{ n }} 筆</div></div>{% endfor %}</div></div>
+    <div class="span-6"><h2>命中的規則</h2>
+      <div class="list">{% for reason, n in p.by_rule %}<div class="row"><div class="title small">{{ reason }}</div><div class="num small">{{ n }}</div></div>{% endfor %}</div></div>
+  </div>
+  <form method="post" action="{{ u('/reclassify') }}" class="actions" style="margin-top:14px">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button class="primary" type="submit">套用到 {{ p.hits }} 筆</button>
+    <a class="btn" href="{{ u('/inbox') }}">取消</a>
+  </form>
+  {% else %}
+  <div class="empty">目前的規則不會再命中任何未分類交易。請到待分類逐店處理，勾「記住這家店」建立規則。</div>
+  {% endif %}
+</section>
+{% endblock %}

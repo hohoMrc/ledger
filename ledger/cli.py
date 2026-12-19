@@ -12,6 +12,7 @@
     ledger backup [--verify FILE]      back up the database now, or check a backup file
     ledger export --format csv|json --out FILE
     ledger import-legacy --db FILE [--apply]   dry run unless --apply (spec §10 Phase 2 #3)
+    ledger reclassify [--apply]        re-run rules over uncategorised invoices; dry run unless --apply
 """
 
 from __future__ import annotations
@@ -292,6 +293,29 @@ def cmd_import_legacy(args) -> int:
     return 0
 
 
+def cmd_reclassify(args) -> int:
+    from ledger import stats
+    from ledger.classify import apply_rules_to_uncategorised, preview_reclassify
+    from ledger.db import session_scope
+
+    with session_scope() as s:
+        before = stats.inbox_count(s)
+        p = preview_reclassify(s)
+        print(f"待分類 {before} 筆；可重新套用的 {p.candidates} 筆中預計命中 {p.hits} 筆")
+        for name, n in p.by_category:
+            print(f"  {name}：{n}")
+        print("命中規則：")
+        for reason, n in p.by_rule:
+            print(f"  {n:>4}  {reason}")
+        if not args.apply:
+            print("這是試算，沒有寫入。確認後加 --apply。")
+            return 0
+        changed = apply_rules_to_uncategorised(s)
+        s.flush()
+        print(f"已分類 {changed} 筆；待分類 {before} → {stats.inbox_count(s)} 筆")
+    return 0
+
+
 def cmd_new_secret(_args) -> int:
     print(secrets.token_urlsafe(48))
     return 0
@@ -332,6 +356,9 @@ def main(argv: list[str] | None = None) -> int:
     p_leg.add_argument("--same-day-is-duplicate", action="store_true",
                        help="沒有發票號碼、但同日同金額有發票的舊帳視為重複（不匯入，只留稽核紀錄）")
     p_leg.set_defaults(fn=cmd_import_legacy)
+    p_rc = sub.add_parser("reclassify")
+    p_rc.add_argument("--apply", action="store_true", help="正式寫入；不加只試算")
+    p_rc.set_defaults(fn=cmd_reclassify)
     args = parser.parse_args(argv)
     return args.fn(args)
 

@@ -183,6 +183,7 @@ class SyncRun(Base):
     inserted_count: Mapped[int] = mapped_column(Integer, default=0)
     updated_count: Mapped[int] = mapped_column(Integer, default=0)
     missing_count: Mapped[int] = mapped_column(Integer, default=0)
+    categorised_count: Mapped[int] = mapped_column(Integer, default=0)  # new invoices auto-categorised
     status: Mapped[str] = mapped_column(String(12), default="running")  # running|success|partial|failed|auth_failed
     error_summary: Mapped[str] = mapped_column(Text, default="")
 

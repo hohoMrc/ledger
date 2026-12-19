@@ -58,6 +58,7 @@ class PeriodResult:
     inserted: int = 0
     updated: int = 0
     missing: int = 0
+    categorised: int = 0
     error: str = ""
 
 
@@ -241,8 +242,10 @@ def store_period(session: Session, fetch: PeriodFetch, run: SyncRun, now: int) -
             other.duplicate_suspect = True
         session.flush()
         seen_ids.add(inv.id)
-        _new_transaction(session, inv, now)
+        tx = _new_transaction(session, inv, now)
         result.inserted += 1
+        if tx.category_id is not None:
+            result.categorised += 1
 
     if result.status == "success":
         stale = session.scalars(select(Invoice).where(
@@ -259,6 +262,7 @@ def _finish_run(run: SyncRun, r: PeriodResult) -> None:
     run.status = r.status
     run.fetched_count, run.unique_count, run.duplicate_count = r.fetched, r.unique, r.duplicates
     run.inserted_count, run.updated_count, run.missing_count = r.inserted, r.updated, r.missing
+    run.categorised_count = r.categorised
     run.error_summary = r.error[:500]
 
 

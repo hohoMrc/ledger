@@ -110,13 +110,42 @@ def remember_merchant(session: Session, tx: Transaction, category_id: int,
     return rule
 
 
-def apply_rules_to_uncategorised(session: Session) -> int:
-    """Re-run classification over active invoice transactions still without a category."""
-    txs = session.scalars(select(Transaction).where(
-        Transaction.category_id.is_(None), Transaction.status == "active",
-        Transaction.invoice_id.is_not(None))).all()
-    changed = 0
+def _reclassify_candidates(session: Session) -> list[Transaction]:
+    """Active invoice transactions with no category that the owner did not leave
+    uncategorised on purpose (category_source 'manual')."""
+    return list(session.scalars(select(Transaction).where(
+        Transaction.category_id.is_(None), Transaction.status.in_(("active", "draft")),
+        Transaction.invoice_id.is_not(None), Transaction.category_source != "manual")))
+
+
+@dataclass
+class ReclassifyPreview:
+    candidates: int
+    hits: int
+    by_category: list[tuple[str, int]]
+    by_rule: list[tuple[str, int]]
+
+
+def preview_reclassify(session: Session) -> ReclassifyPreview:
+    """Dry run: what `apply_rules_to_uncategorised` would do. Writes nothing."""
+    from collections import Counter
+
+    cats: Counter[str] = Counter()
+    rules: Counter[str] = Counter()
+    txs = _reclassify_candidates(session)
     for tx in txs:
+        result = classify_invoice(session, tx.invoice)
+        if result.category_id is not None:
+            from ledger.models import Category
+            cats[session.get(Category, result.category_id).name] += 1
+            rules[result.reason] += 1
+    return ReclassifyPreview(len(txs), sum(cats.values()), cats.most_common(), rules.most_common(30))
+
+
+def apply_rules_to_uncategorised(session: Session) -> int:
+    """Re-run classification over uncategorised invoice transactions (never manual ones)."""
+    changed = 0
+    for tx in _reclassify_candidates(session):
         result = classify_invoice(session, tx.invoice)
         if result.category_id is not None:
             apply_classification(tx, result)

@@ -12,7 +12,7 @@ _ids = count(1000)
 
 
 def make_invoice(number="AB12345678", dt="2026-11-03 12:34:56 +0800", price="120", local_price=None,
-                 currency="TWD", tax_id="12345678", name="全家便利商店", category="unknown",
+                 currency="TWD", tax_id="12345678", name="測試小店", category="unknown",
                  items=None, parent_name=""):
     return {
         "id": next(_ids),

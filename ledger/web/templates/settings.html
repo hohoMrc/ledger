@@ -7,11 +7,12 @@
 
 <div class="grid">
   <section class="card span-6">
-    <h2>發票同步</h2>
+    <h2>發票存摺 MCP 金鑰與同步</h2>
     <div class="kv">
-      <span class="muted">金鑰到期日</span>
-      <span class="{{ 'bad' if token_days_left is not none and token_days_left <= 7 }}">{% if token_expires %}{{ token_expires }}（剩 {{ token_days_left }} 天）{% else %}未設定{% endif %}</span>
-      <span class="muted">每日自動同步</span><span>08:00，目前＋上一期</span>
+      <span class="muted">金鑰狀態</span>
+      <span class="{{ 'bad' if sync.auth_failed or (token_days_left is not none and token_days_left <= 7) else 'good' }}">{% if sync.auth_failed %}失效，需重新建立{% elif token_expires %}有效，{{ token_expires }} 到期（剩 {{ token_days_left }} 天）{% else %}到期日未設定{% endif %}</span>
+      <span class="muted">每日自動同步</span><span>08:00，MCP 目前期別＋上一期別{% if last_periods %}（上次：<span class="num">{{ last_periods | join('＋') }}</span>）{% endif %}</span>
+      <span class="muted">自動分類命中</span><span class="num">{% if hit_new %}近 30 天新發票 {{ hit_new }} 張，自動分類 {{ hit_cat }} 張（{{ '%.0f' % (hit_cat / hit_new * 100) }}%）{% else %}近 30 天沒有新發票{% endif %} · 規則 {{ rule_count }} 條</span>
     </div>
     <p class="small muted">金鑰本身不會顯示在這裡。換金鑰請在主機執行 <code>ledger configure</code>。</p>
     <form method="post" action="{{ u('/sync') }}" class="filters" style="margin:12px 0">
@@ -21,8 +22,9 @@
     </form>
     <div class="list">
       {% for r in runs %}
-      <div class="row"><div class="title small"><span class="num">{{ fmt_time(r.started_at) }}</span> · {{ r.period }} · {{ {'daily':'每日','manual':'手動','backfill':'回補'}.get(r.mode, r.mode) }}</div>
-        <div class="small {{ 'good' if r.status == 'success' else 'bad' }}">{{ {'success':'成功','partial':'不完整','failed':'失敗','auth_failed':'金鑰失效','running':'進行中'}.get(r.status, r.status) }}{% if r.status == 'success' %} <span class="muted">+{{ r.inserted_count }}</span>{% endif %}</div></div>
+      <div class="row"><div style="min-width:0"><div class="title small"><span class="num">{{ fmt_time(r.started_at) }}</span> · 期別 <span class="num">{{ r.period }}</span> · {{ {'daily':'每日','manual':'手動','backfill':'回補'}.get(r.mode, r.mode) }}</div>
+        {% if r.status in ('success', 'partial') %}<div class="meta num">抓取 {{ r.fetched_count }} · 新增 {{ r.inserted_count }} · 更新 {{ r.updated_count }} · 未變 {{ r.unique_count - r.inserted_count - r.updated_count }} · 重複略過 {{ r.duplicate_count }}{% if r.inserted_count %} · 自動分類 {{ r.categorised_count }}{% endif %}</div>{% endif %}</div>
+        <div class="small {{ 'good' if r.status == 'success' else 'bad' }}">{{ {'success':'成功','partial':'不完整','failed':'失敗','auth_failed':'金鑰失效','running':'進行中'}.get(r.status, r.status) }}</div></div>
       {% else %}<div class="empty">尚未同步過。</div>{% endfor %}
     </div>
   </section>
@@ -50,7 +52,7 @@
       {% for c in categories_all %}
       <form method="post" action="{{ u('/settings/category') }}" class="row edit-row">
         <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="id" value="{{ c.id }}">
-        <input type="color" name="color" value="{{ c.color }}" aria-label="{{ c.name }} 顏色">
+        <span class="swatch-field"><input type="color" name="color" value="{{ c.color }}" aria-label="{{ c.name }} 顏色"><code class="hex">{{ c.color | upper }}</code></span>
         <input name="name" value="{{ c.name }}" maxlength="40" aria-label="分類名稱">
         <input name="sort_order" type="number" value="{{ c.sort_order }}" class="num sort" aria-label="排序">
         <label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if c.is_active }}> 啟用</label>
@@ -59,7 +61,7 @@
       {% endfor %}
       <form method="post" action="{{ u('/settings/category') }}" class="row edit-row">
         <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="id" value="new">
-        <input type="color" name="color" value="#9AA3B2" aria-label="新分類顏色">
+        <span class="swatch-field"><input type="color" name="color" value="#9AA3B2" aria-label="新分類顏色"><code class="hex">#9AA3B2</code></span>
         <input name="name" placeholder="新分類" maxlength="40" required aria-label="新分類名稱">
         <input name="sort_order" type="number" value="{{ categories_all | length + 1 }}" class="num sort" aria-label="排序">
         <span></span><button type="submit" class="small primary">新增</button>

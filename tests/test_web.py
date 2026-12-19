@@ -42,7 +42,7 @@ def login(client) -> str:
 def test_pages_require_login(client, path):
     r = client.get(path, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/login")
-    assert "全家" not in r.text
+    assert "測試小店" not in r.text
 
 
 def test_health_is_public_and_minimal(client):

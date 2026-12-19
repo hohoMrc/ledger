@@ -178,7 +178,7 @@ def test_rules_priority_and_remember_merchant(db_url):
     sync(db_url, FakeSource({"11512": [
         make_invoice("AA00000001", tax_id="99999999", category="grocery", name="好市多"),
         make_invoice("AA00000002", tax_id="99999999", category="grocery", name="好市多"),
-        make_invoice("AA00000003", tax_id="55555555", name="寶雅", items=items, price="560")]}))
+        make_invoice("AA00000003", tax_id="55555555", name="某某藥妝", items=items, price="560")]}))
     with db.session_scope(db_url) as s:
         by_num = {t.invoice.invoice_number: t for t in s.scalars(select(Transaction))}
         assert by_num["AA00000002"].category.name == "育兒"

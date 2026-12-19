@@ -42,8 +42,12 @@
       <span class="muted small">{% if f.attention %}需確認的交易 · {% endif %}{{ rows | length }} 筆{% if truncated %}（只顯示前 200 筆，請縮小篩選）{% endif %} · 合計 <strong class="num">{{ total | money }}</strong></span>
       <div class="grow" style="flex:1"></div>
       <select name="category_id" aria-label="批次改成的分類">
-        <option value="">勾選後批次改分類…</option>
+        <option value="">分類不變</option>
         {% for c in categories %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+      </select>
+      <select name="payment_method_id" aria-label="批次標記的付款方式">
+        <option value="">付款方式不變</option>
+        {% for m in methods %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}
       </select>
       <button type="submit">套用</button>
     </div>
