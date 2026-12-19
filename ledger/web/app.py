@@ -317,6 +317,11 @@ def create_app() -> FastAPI:
                    f={"month": month or "", "category": category or "", "payment": payment or "",
                       "source": source or "", "q": q or "", "status": status or "", "attention": attention or "",
                       "merchant": merchant or "", "start": start or "", "end": end or "", "sort": sort or ""},
+                   # one-click sorting of the current result: same filters, only `sort` changes
+                   sort_links=[(key, label, u("/transactions", **{**{k: v for k, v in request.query_params.items()
+                                                                      if k != "sort"}, "sort": key or None}))
+                               for key, label in (("", "日期 新→舊"), ("date_asc", "日期 舊→新"),
+                                                  ("amount_desc", "金額 高→低"), ("amount_asc", "金額 低→高"))],
                    here=str(request.url.path) + (("?" + request.url.query) if request.url.query else ""))
         return render(request, "transactions.html", ctx)
 

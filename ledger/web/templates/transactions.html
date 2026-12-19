@@ -29,17 +29,16 @@
     <option value="deleted" {{ 'selected' if f.status == 'deleted' }}>已刪除</option>
   </select>
   <input type="search" name="q" value="{{ f.q }}" placeholder="搜尋店家或備註">
-  <select name="sort" aria-label="排序">
-    <option value="">日期：新→舊</option>
-    <option value="date_asc" {{ 'selected' if f.sort == 'date_asc' }}>日期：舊→新</option>
-    <option value="amount_desc" {{ 'selected' if f.sort == 'amount_desc' }}>金額：高→低</option>
-    <option value="amount_asc" {{ 'selected' if f.sort == 'amount_asc' }}>金額：低→高</option>
-  </select>
+  {% if f.sort %}<input type="hidden" name="sort" value="{{ f.sort }}">{% endif %}
   {% if f.attention %}<input type="hidden" name="attention" value="1">{% endif %}
   {% if f.merchant %}<input type="hidden" name="merchant" value="{{ f.merchant }}">{% if f.start and not f.month %}<input type="hidden" name="start" value="{{ f.start }}"><input type="hidden" name="end" value="{{ f.end }}">{% endif %}{% endif %}
   <button type="submit">篩選</button>
   <a class="btn" href="{{ u('/transactions') }}">清除</a>
 </form>
+<div class="chips" style="margin:0 0 10px" role="group" aria-label="排序">
+  <span class="muted small" style="align-self:center">排序</span>
+  {% for key, label, href in sort_links %}<a class="btn {{ 'primary' if f.sort == key }}" href="{{ href }}"{% if f.sort == key %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+</div>
 {% if f.merchant %}
 <p class="small" style="margin:0 0 10px">店家：<strong>{{ f.merchant }}</strong>
   <span class="muted num">{% if f.month %}· {{ f.month }}{% elif f.start %}· {{ f.start }}{% if f.end != f.start %} – {{ f.end }}{% endif %}{% else %}· 全部期間{% endif %}</span>

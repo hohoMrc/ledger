@@ -200,5 +200,9 @@ def test_transactions_sort_by_amount(client, db_url):  # noqa: F811
     assert order(sort="amount_desc") == ["大店", "中店", "小店"]
     assert order(sort="amount_asc") == ["小店", "中店", "大店"]
     assert order(sort="bogus") == ["小店", "中店", "大店"]
-    page = client.get("/transactions", params={"month": "2026-12", "sort": "amount_desc"}).text
-    assert '<option value="amount_desc" selected>' in page
+    # sort links keep the current filters and only swap `sort`
+    page = client.get("/transactions", params={"month": "2026-12", "category": "none", "sort": "amount_desc"}).text
+    assert 'href="/transactions?month=2026-12&amp;category=none&amp;sort=amount_asc"' in page
+    assert 'href="/transactions?month=2026-12&amp;category=none"' in page  # back to default order
+    assert '<input type="hidden" name="sort" value="amount_desc">' in page  # re-filtering keeps the order
+    assert 'aria-current="true">金額 高→低' in page
