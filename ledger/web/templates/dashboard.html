@@ -89,13 +89,15 @@
     {% if recent %}
     <div class="list">
       {% for tx in recent %}
-      <div class="row">
+      {% set edit_url = u('/transactions/' ~ tx.id ~ '/edit', next=u('/', month=month_key)) %}
+      <a class="row" style="color:inherit" href="{{ edit_url }}" hx-get="{{ edit_url }}" hx-target="#drawer" hx-swap="innerHTML"
+         title="{{ '查看發票明細' if tx.invoice_id else '查看交易' }}">
         <div style="min-width:0">
           <div class="title">{{ tx.merchant_name or '（未填店家）' }}</div>
           <div class="meta"><span class="num">{{ tx.local_date[5:] }}</span>{{ cat_tag(tx) }}<span class="tag">{{ SOURCES[tx.source] }}</span>{{ flags(tx) }}</div>
         </div>
         {{ amount(tx) }}
-      </div>
+      </a>
       {% endfor %}
     </div>
     {% else %}<div class="empty">還沒有任何交易。</div>{% endif %}

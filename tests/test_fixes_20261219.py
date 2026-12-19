@@ -171,3 +171,15 @@ def test_store_ranking_links_to_that_stores_transactions(client, db_url):  # noq
     assert "1 筆" in one_month and "$250" in one_month
     home = client.get("/", params={"month": "2026-12"}).text
     assert 'href="/transactions?merchant=%E7%94%B2%E5%BA%97&amp;month=2026-12"' in home
+
+
+def test_dashboard_recent_opens_invoice_details(client, db_url):  # noqa: F811
+    sync(db_url, [make_invoice("AA00000009", name="甲店", tax_id="1", dt="2026-12-03 10:00:00 +0800")])
+    login(client)
+    with db.session_scope(db_url) as s:
+        tx_id = s.scalars(select(Transaction)).one().id
+    home = client.get("/", params={"month": "2026-12"}).text
+    assert f'hx-get="/transactions/{tx_id}/edit?next=%2F%3Fmonth%3D2026-12"' in home
+    drawer = client.get(f"/transactions/{tx_id}/edit", params={"next": "/?month=2026-12"},
+                        headers={"HX-Request": "true"}).text
+    assert "發票 AA00000009" in drawer and "<table" in drawer  # invoice number and items
