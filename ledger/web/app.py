@@ -74,6 +74,7 @@ def create_app() -> FastAPI:
     templates.env.filters["money"] = format_cents
     templates.env.filters["money_input"] = cents_to_input
     templates.env.globals["SOURCES"] = SOURCES
+    templates.env.globals["budgets_on"] = settings.budgets_enabled
     limiter = security.LoginLimiter()
     sync_lock = asyncio.Lock()
 
@@ -145,7 +146,7 @@ def create_app() -> FastAPI:
             "sync": stats.sync_status(s, year, month),
             "inbox_count": stats.inbox_count(s),
             "attention_count": stats.attention_count(s),
-            "draft_count": stats.draft_count(s),
+            "draft_count": stats.draft_count(s) if settings.budgets_enabled else 0,
             "token_days_left": days_left,
             "token_expires": expires,
             "month_key": f"{year:04d}-{month:02d}",
@@ -214,7 +215,7 @@ def create_app() -> FastAPI:
         view = stats.month_view(s, year, mon)
         ctx = header_context(s, year, mon)
         ctx.update(view=view, recent=stats.recent(s), max_trend=max([p.cents for p in view.trend] + [1]),
-                   budgets=stats.budgets_for_month(s, year, mon))
+                   budgets=stats.budgets_for_month(s, year, mon) if settings.budgets_enabled else {})
         return render(request, "dashboard.html", ctx)
 
     @app.post("/sync", dependencies=[Depends(require_login), Depends(require_csrf)])
@@ -501,10 +502,14 @@ def create_app() -> FastAPI:
 
     # ---------- budgets & recurring ----------
 
+    def require_budgets() -> None:
+        if not settings.budgets_enabled:
+            raise HTTPException(status_code=404)
+
     def this_month_key() -> str:
         return month_key(today_local())
 
-    @app.get("/budgets", response_class=HTMLResponse, dependencies=[Depends(require_login)])
+    @app.get("/budgets", response_class=HTMLResponse, dependencies=[Depends(require_login), Depends(require_budgets)])
     def budgets_page(request: Request, s: Session = Depends(db_session)):
         from ledger.recurring import next_due
 
@@ -522,7 +527,7 @@ def create_app() -> FastAPI:
                    next_due={r.id: next_due(r) for r in rules}, drafts=drafts, month_label=f"{t.year} 年 {t.month} 月")
         return render(request, "budgets.html", ctx)
 
-    @app.post("/budgets", dependencies=[Depends(require_login), Depends(require_csrf)])
+    @app.post("/budgets", dependencies=[Depends(require_login), Depends(require_budgets), Depends(require_csrf)])
     async def save_budgets(request: Request, s: Session = Depends(db_session)):
         form = await request.form()
         valid_scopes = {"overall"} | {str(c.id) for c in s.scalars(select(Category))}
@@ -564,7 +569,7 @@ def create_app() -> FastAPI:
                 "category_id": opt_id(category_id, Category, s), "payment_method_id": opt_id(payment_method_id,
                                                                                             PaymentMethod, s)}
 
-    @app.post("/recurring", dependencies=[Depends(require_login), Depends(require_csrf)])
+    @app.post("/recurring", dependencies=[Depends(require_login), Depends(require_budgets), Depends(require_csrf)])
     def add_recurring(request: Request, name: str = Form(""), amount: str = Form(""), day_of_month: str = Form(""),
                       category_id: str = Form(""), payment_method_id: str = Form(""), auto_post: str = Form(""),
                       s: Session = Depends(db_session)):
@@ -581,7 +586,8 @@ def create_app() -> FastAPI:
         flash(request, f"已新增固定支出「{rule.name}」")
         return redirect("/budgets")
 
-    @app.post("/recurring/{rule_id}", dependencies=[Depends(require_login), Depends(require_csrf)])
+    @app.post("/recurring/{rule_id}",
+              dependencies=[Depends(require_login), Depends(require_budgets), Depends(require_csrf)])
     def update_recurring(request: Request, rule_id: int, name: str = Form(""), amount: str = Form(""),
                          day_of_month: str = Form(""), category_id: str = Form(""), payment_method_id: str = Form(""),
                          auto_post: str = Form(""), action: str = Form("save"), s: Session = Depends(db_session)):

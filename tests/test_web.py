@@ -259,3 +259,29 @@ def test_backfill_period_validation(client):
     token = login(client)
     r = client.post("/sync", data={"csrf_token": token, "period": "11511", "next": "/settings"}, follow_redirects=True)
     assert "期別格式錯誤" in r.text
+
+
+def test_budgets_hidden_when_switched_off(db_url, monkeypatch):
+    from datetime import date
+
+    from ledger import report
+    from ledger.models import Budget
+    from ledger.web.app import create_app
+
+    monkeypatch.setenv("LEDGER_BUDGETS_ENABLED", "0")
+    monkeypatch.setenv("LEDGER_PASSWORD_HASH", PasswordHasher().hash(PASSWORD))
+    monkeypatch.setenv("LEDGER_SESSION_SECRET", "test-secret-" + "x" * 40)
+    monkeypatch.setenv("LEDGER_COOKIE_SECURE", "0")
+    with db.session_scope(db_url) as s:
+        s.add(Budget(scope="overall", monthly_limit_cents=1_500_000, effective_from="2026-01"))
+    c = TestClient(create_app())
+    token = login(c)
+    home = c.get("/").text
+    assert "預算" not in home and "/budgets" not in home
+    assert "預算與固定支出" not in c.get("/settings").text
+    assert c.get("/budgets").status_code == 404
+    assert c.post("/budgets", data={"csrf_token": token, "budget_overall": "1"}).status_code == 404
+    assert c.post("/recurring", data={"csrf_token": token, "name": "x", "amount": "1",
+                                      "day_of_month": "1"}).status_code == 404
+    monkeypatch.setattr(report, "today_local", lambda: date(2027, 1, 3))
+    assert report.run_monthly_report((2026, 12), dry_run=True).payload["budget"] is None

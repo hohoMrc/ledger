@@ -46,7 +46,7 @@ BG, CARD, BORDER, TEXT, MUTED, ACCENT, BAD, GOOD = (
 def build_payload(session: Session, year: int, month: int) -> dict[str, Any]:
     view = stats.month_view(session, year, month)
     top = [c for c in view.categories if c.cents > 0][:5]
-    budget = view.budget
+    budget = view.budget if get_settings().budgets_enabled else None
     winners = view.winners
     base = get_settings().public_base_url
     return {

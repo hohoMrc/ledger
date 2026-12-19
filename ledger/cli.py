@@ -200,8 +200,10 @@ def cmd_daily(_args) -> int:
 
     log = logging.getLogger("ledger.daily")
     code = 0
-    with session_scope() as s:
-        made = generate_due(s)
+    made = []
+    if get_settings().budgets_enabled:
+        with session_scope() as s:
+            made = generate_due(s)
     for g in made:
         log.info("固定支出 %s %s %s（%s）", g.local_date, g.name, g.amount_cents, "已入帳" if g.status == "active" else "待確認")
     try:
