@@ -161,6 +161,10 @@ def plan_import(session: Session, snapshot: Path, same_day_is_duplicate: bool = 
                 d.reason = (d.reason + "；" if d.reason else "") + f"舊分類「{r['category']}」無對應，列入待分類"
         plan.decisions.append(d)
 
+    if done:
+        # budgets are carried over on the first import only: a re-run must not bring back
+        # a budget the owner has since changed or deleted
+        budgets = []
     for b in budgets:
         scope = b["scope"]
         cents = int(b["monthly_limit"]) * 100

@@ -414,3 +414,17 @@ def test_same_day_option_dedupes_but_one_invoice_absorbs_one_row(db_url, tmp_pat
         assert apply_plan(s, plan) == {"imported": 1, "deduped": 1, "uncertain": 1, "skipped_existing": 0}
         audit = s.scalars(select(LegacyImport).where(LegacyImport.legacy_id == 1)).one()
         assert audit.transaction_id is None and audit.matched_transaction_id is not None
+
+
+def test_rerun_does_not_bring_back_a_deleted_budget(db_url, tmp_path):
+    legacy = tmp_path / "old.db"
+    make_legacy_db(legacy, [(1, 50, "吃飯", "", "", ts("2026-09-01 12:00"), 1, "manual", None, None, None)])
+    with db.session_scope(db_url) as s:
+        apply_plan(s, plan_import(s, snapshot_legacy(legacy, tmp_path / "s")))
+        assert s.scalar(select(func.count()).select_from(Budget)) == 1
+        s.query(Budget).delete()
+    with db.session_scope(db_url) as s:
+        plan = plan_import(s, snapshot_legacy(legacy, tmp_path / "s"))
+        assert plan.budgets == []
+        apply_plan(s, plan)
+        assert s.scalar(select(func.count()).select_from(Budget)) == 0
