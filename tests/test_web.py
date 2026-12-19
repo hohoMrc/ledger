@@ -144,3 +144,24 @@ def test_security_headers(client):
     r = client.get("/login")
     assert r.headers["x-frame-options"] == "DENY"
     assert "script-src 'self'" in r.headers["content-security-policy"]
+
+
+def test_rate_limit_uses_cloudflare_ip_and_has_global_cap():
+    from starlette.requests import Request
+
+    from ledger.web.security import LoginLimiter, client_ip
+
+    def req(peer, cf=None):
+        headers = [(b"cf-connecting-ip", cf.encode())] if cf else []
+        return Request({"type": "http", "client": (peer, 1), "headers": headers})
+
+    assert client_ip(req("127.0.0.1", "203.0.113.9")) == "203.0.113.9"
+    assert client_ip(req("198.51.100.7", "203.0.113.9")) == "198.51.100.7"  # not loopback: header ignored
+
+    lim = LoginLimiter(max_failures=5, max_global=8)
+    for _ in range(5):
+        lim.fail("a")
+    assert lim.blocked_for("a") > 0 and lim.blocked_for("owner") == 0
+    for i in range(3):
+        lim.fail(f"spoofed-{i}")
+    assert lim.blocked_for("owner") > 0  # global cap reached

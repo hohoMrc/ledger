@@ -177,7 +177,7 @@ def create_app() -> FastAPI:
 
     @app.post("/login", response_class=HTMLResponse, dependencies=[Depends(require_csrf)])
     def login(request: Request, password: str = Form(""), next: str = Form("")):
-        client = request.client.host if request.client else "unknown"
+        client = security.client_ip(request)
         wait = limiter.blocked_for(client)
         if wait:
             return render(request, "login.html",

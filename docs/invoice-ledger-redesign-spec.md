@@ -288,6 +288,7 @@ MCP 欄位對應（Phase 0 實測）：`invoice_number` ← `invoice_number`；`
 | 2026-12-19 | 交易金額取 `local_price`，Decimal 解析 | Phase 0 實測有 USD 發票 |
 | 2026-12-19 | 金鑰失效以 httpx2 hook 取得的 HTTP 401／403 判斷 | SDK 不保留狀態碼 |
 | 2026-12-19 | 新系統放獨立 repo `ledger` | HOHO 決定 |
+| 2026-12-19 | 部署在家用主機（非 EC2），網址 `ledger.holin.cc`，走既有 Cloudflare Tunnel → Caddy；§3.2 的 EC2／DuckDNS 描述以此為準 | stock-app `docs/ec2-infra.md`（2026-12-15）顯示後端已搬到家用主機 |
 
 ### 尚未確認
 

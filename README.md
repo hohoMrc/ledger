@@ -33,14 +33,16 @@ set -a; . data/dev.env; set +a
 
 同步結果寫入 `sync_runs`；有任何期別不是 success 時 exit code 為 1。
 
-## 部署（同一台 EC2，與 stock-app :8000、invoice-bot :8001 平行）
+## 部署（家用主機，與 stock-app :8000、invoice-bot :8001 平行）
 
-1. `git clone` 到 `/home/<USER>/ledger`，`uv sync --python 3.12 --no-dev`，`mkdir -p data`。
+對外：`https://ledger.holin.cc` → Cloudflare Tunnel → Caddy `127.0.0.1:8080` → uvicorn `127.0.0.1:8002`。
+
+1. 連 VPN 後 SSH 進主機，`git clone` 到 `/home/<USER>/ledger`，`uv sync --python 3.12 --no-dev`，`mkdir -p data`。
 2. `sudo mkdir -p /etc/ledger`，依 `deploy/ledger.env.example` 建立 `/etc/ledger/ledger.env`，`chown <USER>`、`chmod 600`。
    含 `$` 的值（Argon2 雜湊）一定要用單引號包住，否則會被當成變數展開而無法登入。
 3. 把 `deploy/` 三個 unit 檔的 `<USER>` 換成實際帳號，複製到 `/etc/systemd/system/`：
    `sudo systemctl daemon-reload && sudo systemctl enable --now ledger ledger-sync.timer`
-4. Caddy 依 `deploy/Caddyfile.snippet` 新增一個 site block（優先用子網域），`caddy validate` 後 `reload`。
+4. 依 `deploy/Caddyfile.snippet`：在 Cloudflare 既有 Tunnel 加 Public Hostname `ledger.holin.cc`，Caddy 新增一個只綁 127.0.0.1 的 site block，`caddy validate` 後 `reload`。
 5. 第一次回補：`sudo -u <USER> bash -c 'set -a; . /etc/ledger/ledger.env; set +a; .venv/bin/ledger sync --backfill'`。
 
 ## 架構

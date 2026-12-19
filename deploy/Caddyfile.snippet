@@ -1,17 +1,25 @@
-# Preferred (spec §3.2): its own subdomain, no path prefix, no ROOT_PATH.
-# DuckDNS resolves sub-subdomains to the same IP, and Caddy issues the cert itself.
-# Add as a NEW site block; do not touch the existing stock-app / invoice-bot block.
+# Ledger behind the existing Cloudflare Tunnel (same path as stock-api.holin.cc):
+#   https://ledger.holin.cc → Cloudflare Tunnel (cloudflared) → Caddy 127.0.0.1:8080 → uvicorn 127.0.0.1:8002
 #
-# ledger.<your-name>.duckdns.org {
-#     encode gzip
+# 1) Cloudflare (HOHO does this): add a Public Hostname to the EXISTING tunnel
+#      ledger.holin.cc  →  http://127.0.0.1:8080
+#    (Zero Trust › Networks › Tunnels › <tunnel> › Public Hostname; or, if the tunnel uses
+#    a local /etc/cloudflared/config.yml, add an ingress rule ABOVE the final catch-all.)
+#    Optional extra layer: a Cloudflare Access policy that only allows your own email.
+#
+# 2) Caddy: add a NEW site block. Do not edit the stock-app / invoice-bot blocks. Copy the
+#    listener style the stock-api.holin.cc block already uses (it is reached on :8080).
+#    bind 127.0.0.1 keeps this hostname unreachable from the old DuckDNS / LAN path, so
+#    nobody can send forged CF-Connecting-IP headers to the login rate limiter that way.
+#
+# http://ledger.holin.cc:8080 {
+#     bind 127.0.0.1
+#     encode zstd gzip
 #     reverse_proxy 127.0.0.1:8002
 # }
 #
-# Fallback only if a subdomain is impossible: inside the existing site block,
-#     handle_path /ledger/* {
-#         reverse_proxy 127.0.0.1:8002
-#     }
-# and set ROOT_PATH=/ledger in /etc/ledger/ledger.env. Then click through every page,
-# form and HTMX action once, because every URL must carry the prefix.
+# 3) sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+#    (reload, not restart: keeps stock-app connections alive)
 #
-# Always: sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+# TLS ends at Cloudflare; the browser still talks HTTPS, so LEDGER_COOKIE_SECURE stays 1.
+# No path prefix: leave ROOT_PATH empty.
