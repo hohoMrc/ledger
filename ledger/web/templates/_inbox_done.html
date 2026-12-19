@@ -1,0 +1,4 @@
+<div class="row" id="inbox-{{ tx.id }}" style="grid-template-columns:1fr">
+  <div class="good">✓ {{ tx.merchant_name or '（未填店家）' }} 已分類為「{{ category.name }}」{% if remembered %}，已記住這家店{% endif %}。
+    <span class="muted small">還剩 {{ remaining }} 筆。</span></div>
+</div>

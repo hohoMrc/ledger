@@ -1,0 +1,7 @@
+<dialog class="drawer" open aria-label="編輯交易">
+  <div class="drawer-head">
+    <h1>{{ tx.merchant_name or '（未填店家）' }}</h1>
+    <form method="dialog"><button type="submit" aria-label="關閉">✕</button></form>
+  </div>
+  {% include "_drawer_body.html" %}
+</dialog>

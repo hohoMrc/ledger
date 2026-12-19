@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% from "_macros.html" import cat_tag, amount, flags %}
+{% set active = "transactions" %}
+{% block title %}交易 · 帳本{% endblock %}
+{% block content %}
+<div class="topbar"><h1>交易</h1><div class="grow"></div><a class="btn primary top-add" href="{{ u('/add') }}">＋ 快速補登</a></div>
+{% include "_status.html" %}
+
+<form class="filters" method="get" action="{{ u('/transactions') }}">
+  <input type="month" name="month" value="{{ f.month }}" aria-label="月份">
+  <select name="category" aria-label="分類">
+    <option value="">全部分類</option>
+    <option value="none" {{ 'selected' if f.category == 'none' }}>未分類</option>
+    {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if f.category == c.id|string }}>{{ c.name }}</option>{% endfor %}
+  </select>
+  <select name="payment" aria-label="付款方式">
+    <option value="">全部付款方式</option>
+    <option value="none" {{ 'selected' if f.payment == 'none' }}>未標記</option>
+    {% for m in methods %}<option value="{{ m.id }}" {{ 'selected' if f.payment == m.id|string }}>{{ m.name }}</option>{% endfor %}
+  </select>
+  <select name="source" aria-label="來源">
+    <option value="">全部來源</option>
+    {% for k, v in SOURCES.items() %}<option value="{{ k }}" {{ 'selected' if f.source == k }}>{{ v }}</option>{% endfor %}
+  </select>
+  <select name="status" aria-label="狀態">
+    <option value="">有效</option>
+    <option value="excluded" {{ 'selected' if f.status == 'excluded' }}>已排除</option>
+    <option value="deleted" {{ 'selected' if f.status == 'deleted' }}>已刪除</option>
+  </select>
+  <input type="search" name="q" value="{{ f.q }}" placeholder="搜尋店家或備註">
+  {% if f.attention %}<input type="hidden" name="attention" value="1">{% endif %}
+  <button type="submit">篩選</button>
+  <a class="btn" href="{{ u('/transactions') }}">清除</a>
+</form>
+
+<section class="card">
+  <form method="post" action="{{ u('/transactions-batch') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ here }}">
+    <div class="batchbar">
+      <span class="muted small">{% if f.attention %}需確認的交易 · {% endif %}{{ rows | length }} 筆{% if truncated %}（只顯示前 200 筆，請縮小篩選）{% endif %} · 合計 <strong class="num">{{ total | money }}</strong></span>
+      <div class="grow" style="flex:1"></div>
+      <select name="category_id" aria-label="批次改成的分類">
+        <option value="">勾選後批次改分類…</option>
+        {% for c in categories %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+      </select>
+      <button type="submit">套用</button>
+    </div>
+    {% if rows %}
+    <div class="list">
+      {% for tx in rows %}
+      <div class="row txrow">
+        <input type="checkbox" name="ids" value="{{ tx.id }}" aria-label="勾選 {{ tx.merchant_name }}">
+        <a class="open" href="{{ u('/transactions/' ~ tx.id ~ '/edit', next=here) }}"
+           hx-get="{{ u('/transactions/' ~ tx.id ~ '/edit', next=here) }}" hx-target="#drawer" hx-swap="innerHTML">
+          <span class="title">{{ tx.merchant_name or '（未填店家）' }}{% if tx.note %} <span class="muted small">· {{ tx.note }}</span>{% endif %}</span>
+          <span class="meta"><span class="num">{{ tx.local_date }}</span>{{ cat_tag(tx) }}
+            <span class="tag">{{ tx.payment_method.name if tx.payment_method else '未標記' }}</span>
+            <span class="tag">{{ SOURCES[tx.source] }}</span>{{ flags(tx) }}</span>
+        </a>
+        {{ amount(tx) }}
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty">沒有符合條件的交易。{% if not f.q and not f.category %}先同步發票或快速補登。{% endif %}</div>
+    {% endif %}
+  </form>
+</section>
+{% endblock %}

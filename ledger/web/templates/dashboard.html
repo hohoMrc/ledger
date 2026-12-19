@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% from "_macros.html" import cat_tag, amount, flags %}
+{% set active = "dashboard" %}
+{% block title %}總覽 · 帳本{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div class="month-nav">
+    <a href="{{ u('/', month=prev_month) }}" aria-label="上個月">‹</a>
+    <strong>{{ view.year }} 年 {{ view.month }} 月</strong>
+    {% if is_future_next %}<span class="disabled" aria-hidden="true">›</span>{% else %}<a href="{{ u('/', month=next_month) }}" aria-label="下個月">›</a>{% endif %}
+  </div>
+  <div class="grow"></div>
+  <a class="btn primary top-add" href="{{ u('/add') }}">＋ 快速補登</a>
+</div>
+{% include "_status.html" %}
+
+<div class="grid">
+  <section class="card span-12">
+    <h2>{{ view.month }} 月總支出</h2>
+    <div class="big">{{ view.total | money }}</div>
+    <div class="kpis">
+      <div class="kpi"><div class="label">與上月比較</div>
+        <div class="value">
+        {% if view.diff_pct is none %}<span class="muted">上月無資料</span>
+        {% else %}
+          <span class="{{ 'bad' if view.diff > 0 else 'good' }}">{{ '▲' if view.diff > 0 else ('▼' if view.diff < 0 else '＝') }} {{ (view.diff if view.diff >= 0 else -view.diff) | money }}（{{ '%.0f' % (view.diff_pct if view.diff_pct >= 0 else -view.diff_pct) }}%）</span>
+        {% endif %}
+        </div></div>
+      <div class="kpi"><div class="label">日均支出</div><div class="value num">{{ view.daily_avg | money }}</div></div>
+      <div class="kpi"><div class="label">筆數</div><div class="value num">{{ view.count }}</div></div>
+    </div>
+    {% if view.budget %}
+      {% set used = view.total / view.budget * 100 %}
+      <div style="margin-top:16px">
+        <div class="progress {{ 'over' if view.total > view.budget }}"><span style="width:{{ [used, 100] | min }}%"></span></div>
+        <div class="small muted num">預算 {{ view.total | money }} / {{ view.budget | money }}（{{ '%.0f' % used }}%）·
+          {% if view.total > view.budget %}<span class="bad">超支 {{ (view.total - view.budget) | money }}</span>{% else %}剩餘 {{ (view.budget - view.total) | money }}{% endif %}</div>
+      </div>
+    {% else %}
+      <p class="small muted" style="margin:14px 0 0">尚未設定月預算（Phase 2 提供設定頁）。</p>
+    {% endif %}
+  </section>
+
+  {% if view.count == 0 %}
+  <section class="card span-12"><div class="empty">本月尚無交易。先按「立即同步」抓發票，或用「快速補登」記一筆。</div></section>
+  {% else %}
+  <section class="card span-7">
+    <h2>分類占比</h2>
+    <div class="bars">
+      {% for c in view.categories %}
+      <div class="bar-row">
+        <span class="name">{% if c.category_id %}<a href="{{ u('/transactions', month=month_key, category=c.category_id) }}" style="color:inherit">{{ c.name }}</a>{% else %}<a href="{{ u('/inbox') }}" style="color:inherit">{{ c.name }}</a>{% endif %}</span>
+        <span class="bar-track"><span style="width:{{ c.pct }}%;background:{{ c.color }}"></span></span>
+        <span class="val">{{ c.cents | money }} <span class="muted small">{{ '%.0f' % c.pct }}%</span></span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="card span-5 trend">
+    <h2>近 6 個月</h2>
+    {% set w = 64 %}{% set gap = 28 %}{% set h = 150 %}
+    <svg viewBox="0 0 {{ 6 * w + 5 * gap }} {{ h + 48 }}" role="img" aria-label="近 6 個月支出趨勢">
+      {% for p in view.trend %}
+        {% set bh = ((p.cents if p.cents > 0 else 0) / max_trend * h) | round(1) %}
+        {% set x = loop.index0 * (w + gap) %}
+        <rect x="{{ x }}" y="{{ 18 + h - bh }}" width="{{ w }}" height="{{ [bh, 1] | max }}" rx="6" fill="{{ '#E8B34B' if p.current else '#2E3442' }}"/>
+        <text x="{{ x + w / 2 }}" y="{{ 12 + h - bh }}" text-anchor="middle" font-size="13" fill="{{ '#E8EAF0' if p.current else '#9AA3B2' }}">{{ ((p.cents // 100) / 1000) | round(1) }}k</text>
+        <text x="{{ x + w / 2 }}" y="{{ h + 40 }}" text-anchor="middle" font-size="14" fill="{{ '#E8EAF0' if p.current else '#9AA3B2' }}">{{ p.label }}</text>
+      {% endfor %}
+    </svg>
+  </section>
+
+  <section class="card span-5">
+    <h2>店家 Top 5</h2>
+    <div class="list">
+      {% for name, cents, n in view.merchants %}
+      <div class="row"><div class="title">{{ loop.index }}. {{ name }} <span class="muted small">{{ n }} 筆</span></div><div class="amount">{{ cents | money }}</div></div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="card {{ 'span-7' if view.count else 'span-12' }}">
+    <h2>最近 10 筆 <a class="small" href="{{ u('/transactions') }}" style="float:right">全部交易 ›</a></h2>
+    {% if recent %}
+    <div class="list">
+      {% for tx in recent %}
+      <div class="row">
+        <div style="min-width:0">
+          <div class="title">{{ tx.merchant_name or '（未填店家）' }}</div>
+          <div class="meta"><span class="num">{{ tx.local_date[5:] }}</span>{{ cat_tag(tx) }}<span class="tag">{{ SOURCES[tx.source] }}</span>{{ flags(tx) }}</div>
+        </div>
+        {{ amount(tx) }}
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}<div class="empty">還沒有任何交易。</div>{% endif %}
+  </section>
+
+  {% if view.winners %}
+  <section class="card span-12">
+    <h2>本月中獎發票</h2>
+    <div class="list">
+      {% for inv in view.winners %}
+      <div class="row"><div class="title">{{ inv.seller_name }} <span class="muted small">{{ inv.invoice_number }}</span></div><div class="amount good">{{ inv.winning_amount_cents | money }}</div></div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,26 @@
+{# Sync status, key expiry and data-time banners: shown on every page (spec §7.2) #}
+{% if sync.auth_failed %}
+<div class="banner error" role="alert"><strong>發票金鑰失效。</strong>請在發票存摺 App「個人設定 › 隱私與通知 › 我的金鑰」重新建立，並更新主機上的 INVOICE_MCP_TOKEN。下方為{% if sync.last_success_at %} {{ fmt_time(sync.last_success_at) }} {% else %}先前{% endif %}同步的資料。</div>
+{% endif %}
+{% for p in sync.problems %}<div class="banner error" role="alert">{{ p }}。下方金額可能少算，不代表實際支出。</div>{% endfor %}
+{% if token_days_left is not none and token_days_left <= 7 %}
+<div class="banner {{ 'error' if token_days_left <= 3 else 'warn' }}">發票金鑰{% if token_days_left < 0 %}已於 {{ token_expires }} 到期{% else %}將於 {{ token_expires }} 到期（剩 {{ token_days_left }} 天）{% endif %}，請盡早在 App 建立新金鑰。</div>
+{% endif %}
+<div class="syncbar">
+  {% if sync.last_run %}
+    {% set st = sync.last_run.status %}
+    <span class="pill"><span class="dot {{ 'good' if st == 'success' else 'bad' }}"></span>
+      上次同步 {{ fmt_time(sync.last_run.finished_at or sync.last_run.started_at) }}
+      · {{ {'success':'成功','partial':'不完整','failed':'失敗','auth_failed':'金鑰失效'}.get(st, st) }}</span>
+    {% if sync.last_success_at and st != 'success' %}<span>最後成功：{{ fmt_time(sync.last_success_at) }}</span>{% endif %}
+  {% else %}
+    <span class="pill"><span class="dot warn"></span>尚未同步過發票</span>
+  {% endif %}
+  <form method="post" action="{{ u('/sync') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ path }}">
+    <button type="submit" class="small">立即同步</button>
+  </form>
+  {% if inbox_count %}<a href="{{ u('/inbox') }}">待分類 {{ inbox_count }} 筆</a>{% endif %}
+  {% if attention_count %}<a href="{{ u('/transactions', attention=1) }}" class="bad">需確認 {{ attention_count }} 筆</a>{% endif %}
+</div>

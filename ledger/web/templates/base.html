@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>{% block title %}帳本{% endblock %}</title>
+  <link rel="stylesheet" href="{{ u('/static/app.css') }}">
+  <script src="{{ u('/static/htmx-2.0.11.min.js') }}" defer></script>
+</head>
+<body hx-headers='{"X-CSRF-Token": "{{ csrf }}"}'>
+{% if logged_in %}
+<div class="shell">
+  <nav class="side" aria-label="主選單">
+    <div class="brand">LEDGER 帳本</div>
+    <a href="{{ u('/') }}" class="{{ 'on' if active == 'dashboard' }}">總覽</a>
+    <a href="{{ u('/transactions') }}" class="{{ 'on' if active == 'transactions' }}">交易</a>
+    <a href="{{ u('/inbox') }}" class="{{ 'on' if active == 'inbox' }}">待分類{% if inbox_count %}<span class="badge num">{{ inbox_count }}</span>{% endif %}</a>
+    <a href="{{ u('/add') }}" class="{{ 'on' if active == 'add' }}">快速補登</a>
+    <form method="post" action="{{ u('/logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="link small" type="submit">登出</button></form>
+  </nav>
+  <main>
+    <div class="wrap">
+      {% for kind, message in flashes %}<div class="flash {{ kind }}" role="status">{{ message }}</div>{% endfor %}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+<nav class="bottom" aria-label="主選單">
+  <a href="{{ u('/') }}" class="{{ 'on' if active == 'dashboard' }}">總覽</a>
+  <a href="{{ u('/transactions') }}" class="{{ 'on' if active == 'transactions' }}">交易</a>
+  <a href="{{ u('/inbox') }}" class="{{ 'on' if active == 'inbox' }}">待分類{% if inbox_count %}<span class="badge num">{{ inbox_count }}</span>{% endif %}</a>
+  <a href="{{ u('/add') }}" class="{{ 'on' if active == 'add' }}">補登</a>
+</nav>
+{% if active != 'add' %}<a class="fab" href="{{ u('/add') }}" aria-label="快速補登">+</a>{% endif %}
+<div id="drawer"></div>
+{% else %}
+<main><div class="wrap">{% for kind, message in flashes %}<div class="flash {{ kind }}">{{ message }}</div>{% endfor %}{% block public %}{% endblock %}</div></main>
+{% endif %}
+</body>
+</html>

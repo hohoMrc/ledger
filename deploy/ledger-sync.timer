@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily invoice sync at 08:00 Asia/Taipei
+
+[Timer]
+OnCalendar=*-*-* 08:00:00 Asia/Taipei
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

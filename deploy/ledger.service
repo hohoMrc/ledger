@@ -1,0 +1,21 @@
+# Web UI. Install: sudo cp deploy/ledger.service /etc/systemd/system/ (replace <USER> first)
+[Unit]
+Description=Ledger web (FastAPI)
+After=network.target
+
+[Service]
+User=<USER>
+WorkingDirectory=/home/<USER>/ledger
+EnvironmentFile=/etc/ledger/ledger.env
+ExecStartPre=/home/<USER>/ledger/.venv/bin/ledger migrate
+ExecStart=/home/<USER>/ledger/.venv/bin/uvicorn ledger.web.app:create_app --factory --host 127.0.0.1 --port 8002 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/<USER>/ledger/data
+
+[Install]
+WantedBy=multi-user.target

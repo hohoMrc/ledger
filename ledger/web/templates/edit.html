@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% set active = "transactions" %}
+{% block title %}編輯交易 · 帳本{% endblock %}
+{% block content %}
+<div class="topbar"><a href="{{ next }}">‹ 返回</a><h1>{{ tx.merchant_name or '（未填店家）' }}</h1></div>
+<section class="card" style="max-width:560px">{% include "_drawer_body.html" %}</section>
+{% endblock %}

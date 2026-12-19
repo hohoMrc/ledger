@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% set active = "inbox" %}
+{% block title %}待分類 · 帳本{% endblock %}
+{% block content %}
+<div class="topbar"><h1>待分類</h1><span class="muted">{{ rows | length }} 筆</span></div>
+{% include "_status.html" %}
+{% if rows %}
+<p class="muted small">點一個分類就完成。勾「記住這家店」會建立規則，同店的其他未分類交易也會一起套用。</p>
+<section class="card"><div class="list">
+  {% for tx in rows %}
+  <div class="row" id="inbox-{{ tx.id }}" style="grid-template-columns:1fr">
+    <div style="display:flex;justify-content:space-between;gap:12px">
+      <div style="min-width:0"><div class="title">{{ tx.merchant_name or '（未填店家）' }}</div>
+        <div class="meta"><span class="num">{{ tx.local_date }}</span><span class="tag">{{ SOURCES[tx.source] }}</span>
+          {% if tx.invoice and tx.invoice.items %}<span class="small">{{ tx.invoice.items[:3] | map(attribute='name') | join('、') }}{% if tx.invoice.items | length > 3 %}…{% endif %}</span>{% endif %}</div></div>
+      <span class="amount">{{ tx.signed_cents | money }}</span>
+    </div>
+    <form method="post" action="{{ u('/inbox/' ~ tx.id) }}" hx-post="{{ u('/inbox/' ~ tx.id) }}" hx-target="#inbox-{{ tx.id }}" hx-swap="outerHTML">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="chips" style="margin:8px 0">
+        {% for c in categories %}<button type="submit" name="category_id" value="{{ c.id }}">{{ c.name }}</button>{% endfor %}
+      </div>
+      <label class="check"><input type="checkbox" name="remember" value="1"> 記住這家店</label>
+    </form>
+  </div>
+  {% endfor %}
+</div></section>
+{% else %}
+<section class="card"><div class="empty">全部分類完成，沒有待處理的交易。</div></section>
+{% endif %}
+{% endblock %}

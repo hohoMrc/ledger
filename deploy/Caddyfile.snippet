@@ -1,0 +1,17 @@
+# Preferred (spec §3.2): its own subdomain, no path prefix, no ROOT_PATH.
+# DuckDNS resolves sub-subdomains to the same IP, and Caddy issues the cert itself.
+# Add as a NEW site block; do not touch the existing stock-app / invoice-bot block.
+#
+# ledger.<your-name>.duckdns.org {
+#     encode gzip
+#     reverse_proxy 127.0.0.1:8002
+# }
+#
+# Fallback only if a subdomain is impossible: inside the existing site block,
+#     handle_path /ledger/* {
+#         reverse_proxy 127.0.0.1:8002
+#     }
+# and set ROOT_PATH=/ledger in /etc/ledger/ledger.env. Then click through every page,
+# form and HTMX action once, because every URL must carry the prefix.
+#
+# Always: sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy

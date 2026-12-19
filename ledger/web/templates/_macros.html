@@ -1,0 +1,15 @@
+{% macro cat_tag(tx) -%}
+  {% if tx.category %}<span class="tag cat" style="background:{{ tx.category.color }}">{{ tx.category.name }}</span>
+  {%- else %}<span class="tag none">未分類</span>{% endif %}
+{%- endmacro %}
+
+{% macro flags(tx) -%}
+  {% if tx.review_flag == 'amount_changed' %}<span class="tag flag">金額有異動</span>{% endif %}
+  {% if tx.invoice and tx.invoice.missing_since and not tx.is_reviewed %}<span class="tag flag">發票已消失</span>{% endif %}
+  {% if tx.invoice and tx.invoice.duplicate_suspect and not tx.is_reviewed %}<span class="tag flag">疑似重複</span>{% endif %}
+  {% if tx.status == 'excluded' %}<span class="tag">已排除</span>{% endif %}
+{%- endmacro %}
+
+{% macro amount(tx) -%}
+  <span class="amount {{ 'refund' if tx.type == 'refund' }}">{{ tx.signed_cents | money }}</span>
+{%- endmacro %}

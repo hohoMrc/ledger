@@ -1,0 +1,1 @@
+Alembic migrations. Create with: DATABASE_URL=sqlite:////tmp/x.db .venv/bin/alembic revision --autogenerate -m "..."

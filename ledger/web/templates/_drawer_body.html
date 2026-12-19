@@ -1,0 +1,67 @@
+{% from "_macros.html" import flags %}
+{% if tx.review_flag == 'amount_changed' and tx.invoice %}
+<div class="banner warn">發票金額已變為 <strong class="num">{{ tx.invoice.amount_cents | money }}</strong>，你先前改過的金額是 <strong class="num">{{ tx.amount_cents | money }}</strong>。
+  <form method="post" action="{{ u('/transactions/' ~ tx.id ~ '/resolve') }}" class="actions" style="margin-top:8px">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="next" value="{{ next }}">
+    <button name="choice" value="use_invoice" type="submit">採用發票金額</button>
+    <button name="choice" value="keep" type="submit">保留我的金額</button>
+  </form>
+</div>
+{% endif %}
+{% if tx.invoice and (tx.invoice.missing_since or tx.invoice.duplicate_suspect) and not tx.is_reviewed %}
+<div class="banner warn">
+  {% if tx.invoice.missing_since %}這張發票在 {{ fmt_time(tx.invoice.missing_since) }} 之後的同步中不見了（可能作廢或折讓）。{% endif %}
+  {% if tx.invoice.duplicate_suspect %}同期有另一張相同號碼但店家或時間不同的發票，可能是重複開立。{% endif %}
+  請決定要「排除」這筆，或直接儲存表示保留。
+</div>
+{% endif %}
+<form method="post" action="{{ u('/transactions/' ~ tx.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <div class="field"><span class="label">分類{% if tx.category_reason %} · <span class="small">{{ tx.category_reason }}</span>{% endif %}</span>
+    <div class="chips">
+      {% for c in categories %}
+      <input type="radio" id="c{{ c.id }}" name="category_id" value="{{ c.id }}" {{ 'checked' if tx.category_id == c.id }}><label for="c{{ c.id }}">{{ c.name }}</label>
+      {% endfor %}
+      <input type="radio" id="c0" name="category_id" value="" {{ 'checked' if not tx.category_id }}><label for="c0">未分類</label>
+    </div>
+  </div>
+  <label class="check"><input type="checkbox" name="remember" value="1"> 記住這家店（之後同店發票自動套用這個分類）</label>
+  <label class="check" style="margin-bottom:14px"><input type="checkbox" name="apply_existing" value="1"> 一併套用到既有未分類交易</label>
+  <div class="field"><span class="label">付款方式</span>
+    <div class="chips">
+      {% for m in methods %}
+      <input type="radio" id="m{{ m.id }}" name="payment_method_id" value="{{ m.id }}" {{ 'checked' if tx.payment_method_id == m.id }}><label for="m{{ m.id }}">{{ m.name }}</label>
+      {% endfor %}
+      <input type="radio" id="m0" name="payment_method_id" value="" {{ 'checked' if not tx.payment_method_id }}><label for="m0">未標記</label>
+    </div>
+  </div>
+  <div class="field"><label for="amt">金額{% if tx.source == 'invoice' %}（改了之後，發票金額變動不會再自動覆蓋）{% endif %}</label>
+    <input id="amt" name="amount" inputmode="decimal" value="{{ tx.amount_cents | money_input }}" class="num"></div>
+  <div class="field"><label for="dt">日期</label><input id="dt" type="date" name="local_date" value="{{ tx.local_date }}"></div>
+  <div class="field"><label for="mn">店家</label><input id="mn" name="merchant_name" value="{{ tx.merchant_name }}" maxlength="200"></div>
+  <div class="field"><label for="nt">備註</label><textarea id="nt" name="note" maxlength="2000">{{ tx.note }}</textarea></div>
+  <div class="field"><span class="label">狀態</span>
+    <div class="chips">
+      <input type="radio" id="s1" name="status" value="active" {{ 'checked' if tx.status != 'excluded' }}><label for="s1">計入統計</label>
+      <input type="radio" id="s2" name="status" value="excluded" {{ 'checked' if tx.status == 'excluded' }}><label for="s2">排除</label>
+    </div>
+  </div>
+  <div class="actions"><button class="primary" type="submit">儲存</button></div>
+</form>
+<form method="post" action="{{ u('/transactions/' ~ tx.id ~ ('/restore' if tx.status == 'deleted' else '/delete')) }}" style="margin-top:12px">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="next" value="{{ next }}">
+  {% if tx.status == 'deleted' %}<button type="submit">復原這筆</button>{% else %}<button class="danger" type="submit">刪除這筆</button>{% endif %}
+</form>
+{% if tx.invoice %}
+<details {{ 'open' if tx.invoice.items | length <= 5 }}>
+  <summary>發票 {{ tx.invoice.invoice_number }} · {{ fmt_time(tx.invoice.issued_at) }} · {{ tx.invoice.items | length }} 項</summary>
+  <table class="items">
+    {% for it in tx.invoice.items %}
+    <tr><td>{{ it.name }}</td><td class="num muted">× {{ it.quantity.rstrip('0').rstrip('.') }}</td><td class="num">{{ it.subtotal_cents | money }}</td></tr>
+    {% endfor %}
+    <tr><td colspan="2" class="muted">發票金額{% if tx.invoice.currency != 'TWD' %}（原幣 {{ tx.invoice.currency }} {{ tx.invoice.original_amount }}）{% endif %}</td><td class="num">{{ tx.invoice.amount_cents | money }}</td></tr>
+  </table>
+  <p class="small muted">賣方 {{ tx.invoice.seller_name }}{% if tx.invoice.seller_parent_name %}（{{ tx.invoice.seller_parent_name }}）{% endif %} · 統編 {{ tx.invoice.seller_tax_id or '無' }} · 期別 {{ tx.invoice.period }}</p>
+</details>
+{% endif %}
