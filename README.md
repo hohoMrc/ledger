@@ -30,6 +30,7 @@ set -a; . data/dev.env; set +a
 | `ledger sync --daily` | timer 用：另外檢查連續失敗與金鑰到期 |
 | `ledger hash-password` | 產生登入密碼的 Argon2 雜湊 |
 | `ledger new-secret` | 產生 session secret |
+| `ledger configure [--line-from ~/invoice-bot/.env]` | 用不回顯的提示設定 MCP 金鑰、到期日、登入密碼；可從舊 .env 帶入 LINE 設定；換金鑰也用它 |
 
 同步結果寫入 `sync_runs`；有任何期別不是 success 時 exit code 為 1。
 
