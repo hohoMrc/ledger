@@ -234,3 +234,5 @@ input[type=color]::-moz-color-swatch { border: 0; border-radius: 7px; }
 
 .matrix td a { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
 .matrix td a:hover { color: var(--accent); }
+.stack { display: grid; gap: 10px; max-width: 420px; }
+.stack label { display: grid; gap: 4px; }

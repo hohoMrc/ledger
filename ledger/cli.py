@@ -153,6 +153,14 @@ def cmd_configure(args) -> int:
         return 0
     update_env(path, updates)
     print("已更新：" + "、".join(sorted(updates)) + f"（{path}，權限 600）")
+    if "INVOICE_MCP_TOKEN" in updates or "INVOICE_MCP_TOKEN_EXPIRES_ON" in updates:
+        from ledger import mcp_key
+
+        merged = {**current, **updates}
+        if merged.get("INVOICE_MCP_TOKEN"):
+            # the web-replaceable copy wins over the env file, so keep it identical
+            mcp_key.save(merged["INVOICE_MCP_TOKEN"], merged.get("INVOICE_MCP_TOKEN_EXPIRES_ON", ""),
+                         get_settings().database_url)
 
     if "INVOICE_MCP_TOKEN" in updates:
         from ledger.mcp_client import SourceError, open_mcp_source

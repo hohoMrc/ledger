@@ -37,7 +37,14 @@ def _parse_date(value: str) -> date | None:
 
 
 def get_settings() -> Settings:
-    env = os.environ.get
+    from ledger.mcp_key import EXPIRES, TOKEN, read_override
+
+    environ = os.environ.get
+    override = read_override(environ("DATABASE_URL", "sqlite:///data/ledger.db"))
+
+    def env(key: str, default: str = "") -> str:
+        return override.get(key) or environ(key, default) if key in (TOKEN, EXPIRES) else environ(key, default)
+
     return Settings(
         database_url=env("DATABASE_URL", "sqlite:///data/ledger.db"),
         public_base_url=env("PUBLIC_BASE_URL", "").rstrip("/"),

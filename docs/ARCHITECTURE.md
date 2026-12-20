@@ -55,6 +55,7 @@ flowchart LR
 
 `DATABASE_URL`、`PUBLIC_BASE_URL`、`ROOT_PATH`、`TZ`、`INVOICE_MCP_TOKEN`、`INVOICE_MCP_TOKEN_EXPIRES_ON`、`LINE_CHANNEL_ACCESS_TOKEN`、`LINE_USER_ID`、`LEDGER_PASSWORD_HASH`（單引號包住）、`LEDGER_SESSION_SECRET`、`LEDGER_COOKIE_SECURE`、`LEDGER_BACKUP_DIR`、`LEDGER_BACKUP_KEEP_DAYS`。
 密鑰用 `ledger configure` 以不回顯的提示寫入；不進 repo、log、畫面或錯誤訊息。
+發票存摺 MCP 金鑰另可在設定頁「更換金鑰」更新（需再輸入登入密碼，先連線測試才儲存），寫到 `data/secrets/invoice_mcp.env`（700/600），優先於 EnvironmentFile；`ledger configure` 會兩邊一起寫。
 
 ## 3. 目錄結構與模組職責
 

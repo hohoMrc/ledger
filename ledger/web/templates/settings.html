@@ -14,7 +14,18 @@
       <span class="muted">每日自動同步</span><span>08:00，MCP 目前期別＋上一期別{% if last_periods %}（上次：<span class="num">{{ last_periods | join('＋') }}</span>）{% endif %}</span>
       <span class="muted">自動分類命中</span><span class="num">{% if hit_new %}近 30 天新發票 {{ hit_new }} 張，自動分類 {{ hit_cat }} 張（{{ '%.0f' % (hit_cat / hit_new * 100) }}%）{% else %}近 30 天沒有新發票{% endif %} · 規則 {{ rule_count }} 條</span>
     </div>
-    <p class="small muted">金鑰本身不會顯示在這裡。換金鑰請在主機執行 <code>ledger configure</code>。</p>
+    <p class="small muted">金鑰本身不會顯示在這裡。</p>
+    <details id="mcp-key" {{ 'open' if sync.auth_failed or (token_days_left is not none and token_days_left <= 7) }}>
+      <summary>更換金鑰</summary>
+      <form method="post" action="{{ u('/settings/mcp-key') }}" class="stack" autocomplete="off" style="margin-top:8px">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <p class="small muted">在發票存摺 App「個人設定 › 隱私與通知 › 我的金鑰」建立新金鑰後貼上。儲存前會先用新金鑰連線測試，失敗就不會更換。</p>
+        <label class="small">新金鑰<input type="password" name="new_key" required minlength="8" placeholder="inv_…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label class="small">到期日<input type="date" name="expires_on" required min="{{ today }}"></label>
+        <label class="small">帳本登入密碼（確認是你本人）<input type="password" name="current_password" required autocomplete="current-password"></label>
+        <div class="actions"><button class="primary" type="submit">測試並更換</button></div>
+      </form>
+    </details>
     <form method="post" action="{{ u('/sync') }}" class="filters" style="margin:12px 0">
       <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="next" value="{{ path }}">
       <input name="period" placeholder="回補期別，例如 11510" pattern="\d{3}(02|04|06|08|10|12)" maxlength="5" class="num" aria-label="回補期別">

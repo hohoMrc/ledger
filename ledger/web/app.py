@@ -746,6 +746,57 @@ def create_app() -> FastAPI:
         flash(request, f"已儲存「{rule.name}」（已產生的交易不會被改動）")
         return redirect("/budgets")
 
+    @app.post("/settings/mcp-key", dependencies=[Depends(require_login), Depends(require_csrf)])
+    async def replace_mcp_key(request: Request, new_key: str = Form(""), expires_on: str = Form(""),
+                              current_password: str = Form("")):
+        """Replace the 發票存摺 MCP key from the phone. Step-up: the login password is asked
+        again; the key is tested against MCP before anything is saved; the value is never
+        logged, echoed back or kept in the form (always redirect)."""
+        from ledger import mcp_key
+        from ledger.mcp_client import AuthError, SourceError, open_mcp_source
+
+        client = security.client_ip(request)
+        wait = limiter.blocked_for(client)
+        if wait:
+            flash(request, f"嘗試次數過多，請 {wait // 60 + 1} 分鐘後再試", "error")
+            return redirect("/settings")
+        if not security.verify_password(get_settings().password_hash, current_password):
+            limiter.fail(client)
+            log.info("mcp key change: wrong password from %s", client)
+            flash(request, "登入密碼錯誤，金鑰沒有更換", "error")
+            return redirect("/settings")
+        limiter.reset(client)
+        new_key = new_key.strip()
+        if not mcp_key.valid_format(new_key):
+            flash(request, "金鑰格式不對（要 inv_ 開頭、不含空白），沒有更換", "error")
+            return redirect("/settings")
+        try:
+            expires = date.fromisoformat(expires_on.strip())
+        except ValueError:
+            flash(request, "請填金鑰到期日，沒有更換", "error")
+            return redirect("/settings")
+        if expires < today_local():
+            flash(request, "到期日已經過了，沒有更換", "error")
+            return redirect("/settings")
+
+        async def probe() -> str:
+            async with open_mcp_source(get_settings().invoice_mcp_url, new_key) as source:
+                return await source.current_period()
+
+        try:
+            period = await asyncio.wait_for(probe(), timeout=30)
+        except AuthError:
+            flash(request, "新金鑰沒有通過發票存摺驗證（401），沒有更換。請確認複製完整", "error")
+            return redirect("/settings")
+        except (SourceError, TimeoutError, OSError):
+            flash(request, "暫時連不上發票存摺 MCP，沒有更換，請稍後再試", "error")
+            return redirect("/settings")
+        mcp_key.save(new_key, expires.isoformat())
+        log.info("mcp key replaced from web; expires %s", expires.isoformat())
+        flash(request, f"已更換發票存摺金鑰：連線測試成功（目前期別 {period}），到期日 {expires.isoformat()}。"
+                       "可以按「立即同步」確認")
+        return redirect("/settings")
+
     @app.post("/settings/features", dependencies=[Depends(require_login), Depends(require_csrf)])
     def set_feature(request: Request, feature: str = Form(""), on: str = Form(""),
                     s: Session = Depends(db_session)):

@@ -295,6 +295,7 @@ MCP 欄位對應（Phase 0 實測）：`invoice_number` ← `invoice_number`；`
 | 2026-12-19 | 上線複驗修復（`docs/fixes/ledger-fixes-20261219-spec.md`）L1 預算與固定支出維持隱藏，不補入口 | HOHO 決定（與 Phase 2 後的隱藏決定一致） |
 | 2026-12-19 | 種子分類規則：依實際待分類店家分布建立店名關鍵字規則（含睿太數位＝停車場→交通）與品項「停車」→交通，priority −10 低於使用者規則；手動設為未分類的交易不會被重新套用規則改動 | HOHO 核可規則表 |
 | 2026-12-19 | 修復規格 L8：預算與固定支出改為兩個獨立開關（`app_settings.feature_budget_enabled`／`feature_recurring_enabled`，預設關閉），取代環境變數 `LEDGER_BUDGETS_ENABLED`；關閉不刪資料，固定支出重新開啟不補產生 | HOHO 定案 |
+| 2026-12-20 | 發票存摺 MCP 金鑰可在設定頁更換（手機在外也能換）：需再輸入登入密碼、密碼錯誤計入登入限速、先用新金鑰連 MCP 測試成功才儲存；存於 `data/secrets/invoice_mcp.env`（目錄 700、檔案 600，優先於 EnvironmentFile），不進備份、匯出、log 或畫面。修正 §1.3「金鑰只在主機設定」 | HOHO 要求 |
 
 ### 尚未確認
 
